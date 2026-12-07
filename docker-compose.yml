@@ -1,0 +1,40 @@
+# Self-host AgentDecode: the app on :3000 with Postgres 17.
+#   docker compose up -d
+# Set APP_URL, and optionally ANTHROPIC_API_KEY / OPENAI_API_KEY and RESEND_API_KEY, in a .env file next to this one.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agentdecode
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentdecode}
+      POSTGRES_DB: agentdecode
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentdecode"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: ./agentdecode
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://agentdecode:${POSTGRES_PASSWORD:-agentdecode}@db:5432/agentdecode
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      DISABLE_SIGNUPS: ${DISABLE_SIGNUPS:-false}
+
+volumes:
+  pgdata:

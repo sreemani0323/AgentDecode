@@ -1,132 +1,130 @@
 # AgentDecode
 
-**Open-source observability for AI agents.** Trace every LLM call, tool execution, and decision your agent makes — then debug failures with AI-powered diagnostics.
+**Catch the failures your AI agent doesn't report.**
 
-[![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.4+-blue)](https://www.typescriptlang.org/)
-[![Supabase](https://img.shields.io/badge/Supabase-Postgres-green)](https://supabase.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+Agents rarely crash. They loop on the same tool call, return an empty answer, get cut off at the token limit, quietly hit a rate limit three layers down, or burn $4 on one run. AgentDecode traces every run, finds those failures automatically, and groups them into issues, so you fix root causes instead of reading logs.
 
----
+It works like an error tracker for agents:
 
-## What is AgentDecode?
+- **Traces.** See every step of a run (LLM calls, tool calls, retrieval, sub-agents) as a tree and a waterfall, with inputs, outputs, tokens, cost and timing.
+- **Detectors.** Built-in checks flag errors (including propagated ones, reported once), tool loops, empty and truncated LLM output, slow calls, runaway runs and expensive runs. Thresholds are per project.
+- **Issues.** Findings with the same root cause group into one issue, with a 14-day trend, affected users and a playbook. Resolved issues reopen if they come back.
+- **AI diagnosis and judge (optional).** An LLM reads the latest failing run and proposes a cause and fix. It can also score every run for quality.
+- **Alerts.** Email or Slack/Discord/any webhook on new issues, failure rate, p95 latency or spend.
+- **Teams.** Workspaces, projects, roles, invites, API keys and data retention.
 
-AI agents are complex and often fail silently. When they return wrong answers, hallucinate, or get stuck in loops, you get a generic HTTP status — not an explanation. AgentDecode gives you full visibility into every step:
+## Send traces
 
-- **Trace** LLM calls, tool executions, retrieval steps, and agent decisions in a hierarchical timeline.
-- **Auto-evaluate** response quality with Groq-powered scoring (0–10 scale).
-- **Debug** failures with AI-generated root cause analysis and suggested fixes.
-- **Monitor** error rates, latency, and costs with real-time analytics.
-- **Alert** on error rate spikes, latency regressions, or cost anomalies.
-- **Export** high-quality traces as fine-tuning datasets (JSONL format).
-- **Compare** sessions side-by-side to spot regressions.
-- **Search** across all sessions and spans with a ⌘K command palette.
+Python:
 
-## Project Structure
+```python
+pip install agentdecode
 
-This repository is a monorepos containing:
-* [**agentdecode/**](file:///agentdecode) - The Next.js Next 16 web application / backend dashboard.
-* [**packages/sdk/**](file:///packages/sdk) - TypeScript / JavaScript SDK for instrumenting Node.js/web applications.
-* [**agentdecode-sdk/**](file:///agentdecode-sdk) - Python SDK for instrumenting Python agents.
+from agentdecode import AgentDecode, observe
 
----
+ad = AgentDecode()                         # AGENTDECODE_API_KEY, AGENTDECODE_BASE_URL
+openai = ad.wrap_openai(OpenAI())          # every LLM call becomes a span
 
-## Tech Stack
+@observe(kind="tool")
+def lookup_order(order_id: str): ...
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | Next.js 16, React 18, TypeScript |
-| Styling | Vanilla CSS (Aesthetic glassmorphism and animations) |
-| Database | Supabase (Postgres + Row Level Security) |
-| Auth | Supabase Auth (email/password + Google OAuth) |
-| AI — Eval Scoring | Groq (llama-3.3-70b-versatile) |
-| AI — Error Diagnosis | Google Gemini (gemini-2.0-flash) |
-| Email | Resend |
-| SDK | TypeScript (CJS/ESM via tsup) & Python |
-
----
-
-## Getting Started
-
-### 1. Clone the repo
-
-```bash
-git clone https://github.com/sreemani0323/AgentDecode.git
-cd AgentDecode
+@observe(kind="agent")
+def support_agent(message: str) -> str: ...
 ```
 
-### 2. Set up the Web Dashboard
+TypeScript:
 
-1. Navigate to the app directory:
-   ```bash
-   cd agentdecode
-   ```
-2. Install dependencies:
-   ```bash
-   npm install --legacy-peer-deps
-   ```
-3. Set up environment variables:
-   ```bash
-   cp .env.local.example .env.local
-   ```
-   Fill in the required Supabase credentials, Groq API keys, and optionally Resend/Gemini.
-4. Apply the Supabase migration:
-   - Create a database at [supabase.com](https://supabase.com).
-   - Copy the SQL from `agentdecode/supabase/migrations/001_initial_schema.sql` and run it in the SQL Editor on Supabase.
-5. Start development server:
-   ```bash
-   npm run dev
-   ```
-
-### 3. Instrument Your Agent
-
-#### Node.js / TypeScript SDK
-
-Install the SDK package:
-```bash
-npm install @agentdecode/sdk
-```
-
-Instrument your code:
-```typescript
+```ts
 import { AgentDecode } from '@agentdecode/sdk'
 
-const tracker = new AgentDecode({
-  apiKey: 'al_sk_your_api_key',
-  projectId: 'your-project-id',
-  endpoint: 'https://your-domain.vercel.app/api/ingest', // Optional: for self-hosted
+const ad = new AgentDecode()               // AGENTDECODE_API_KEY, AGENTDECODE_BASE_URL
+const openai = ad.wrapOpenAI(new OpenAI())
+
+export const supportAgent = ad.observe('support-agent', { kind: 'agent' }, async (message: string) => {
+  const order = await ad.span('lookup_order', { kind: 'tool' }, () => lookup(message))
+  // ...
 })
-
-const sessionId = `session_${Date.now()}`;
-
-// Trace functions automatically
-const runAgent = tracker.trace(
-  'agent_execution',
-  { type: 'agent' },
-  async (query: string) => {
-    // Agent logic here
-    return "Result";
-  }
-)
-
-await runAgent(sessionId, "What is the capital of France?")
 ```
 
-#### Python SDK
+**Already on OpenTelemetry** (OpenLLMetry, OpenInference, the Vercel AI SDK and others)? You don't need the SDK. Point the exporter at AgentDecode:
 
-Navigate to `agentdecode-sdk/` for instructions and python package installation details.
+```bash
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://<your-host>/api/otlp/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_..."
+```
 
----
+OTLP/HTTP accepts both JSON and protobuf, gzip or not. GenAI semantic conventions are mapped to models, tokens, messages and span kinds.
 
-## Deploying to Vercel
+You can also call the HTTP API directly: `POST /api/v1/traces` and `POST /api/v1/scores`. The in-app docs at `/docs` have the full reference.
 
-1. Push your repository to GitHub.
-2. Link the repository in [Vercel](https://vercel.com/new).
-3. Set **Root Directory** to `agentdecode`.
-4. Configure all environment variables (from `.env.local.example`).
-5. Deploy.
+## Run it
 
----
+### Locally (no database setup)
+
+```bash
+cd agentdecode
+npm install
+npm run dev          # http://localhost:3000, embedded Postgres (PGlite) in .data/
+npm run seed         # optional: demo account with 160 sample runs
+```
+
+### Docker (app + Postgres 17)
+
+```bash
+docker compose up -d
+```
+
+### Vercel + managed Postgres (Neon, Supabase, RDS)
+
+Set the Vercel project root to `agentdecode`, and set `DATABASE_URL` (plus `DATABASE_SSL=true` if your provider needs it), `APP_URL` and `CRON_SECRET`. Background jobs run right after each ingest request, and `vercel.json` schedules `/api/cron/worker` every minute. On plans without minute-level cron, call that URL from any scheduler with `Authorization: Bearer $CRON_SECRET`.
+
+`agentdecode/.env.example` lists every setting. All integrations (AI, email) are optional; without them the related features say so in the UI and everything else works.
+
+## Architecture
+
+```
+agents ──SDK / OTLP──▶  POST /api/v1/traces, /api/otlp/v1/traces
+                          │  auth (hashed API keys) · rate limit · validate · normalize
+                          ▼
+                    Postgres: traces, spans (idempotent upserts)
+                          │  + jobs table, written in the same transaction (outbox)
+                          ▼
+                    worker (in-process, standalone `npm run worker`, or cron)
+                          │  claim with SKIP LOCKED · debounce per trace · retry with backoff
+                          ▼
+         detectors ─▶ issues (fingerprint grouping, reopen) ─▶ alerts (email / webhook)
+         LLM judge  ─▶ scores                                  retention purge
+                          ▼
+                    Next.js dashboard (server components, server actions)
+```
+
+- **One deployable.** A Next.js 16 app (App Router) with Postgres as the only dependency. The job queue is a table, so there's no Redis or broker to run.
+- **Ingest is fast and idempotent.** Spans can arrive out of order, in any batch, more than once. Trace aggregates are recomputed in SQL from the spans, and analysis is debounced per trace so a long run is analyzed once it settles.
+- **Workers scale horizontally.** Jobs are claimed with `FOR UPDATE SKIP LOCKED`, with lock expiry and exponential backoff.
+- **Security.** Passwords use scrypt. Session tokens and API keys are stored only as SHA-256 hashes. Webhook targets are checked against private networks (SSRF). Every query is scoped to the caller's workspace, and security headers are set.
+
+## Repository
+
+| Path | What |
+| --- | --- |
+| `agentdecode/` | The web app: ingest API, worker, dashboard, docs, landing page |
+| `agentdecode/src/lib/detectors.ts` | Failure detectors (pure, unit-tested) |
+| `agentdecode/src/lib/ingest/` | Native and OTLP (JSON + protobuf) ingest |
+| `agentdecode/src/lib/processing.ts` | Analysis, issue grouping, judge, diagnosis, alerts, retention |
+| `agentdecode/drizzle/` | SQL migrations |
+| `sdks/python/` | Python SDK (`agentdecode`): zero dependencies, sync, async and generators |
+| `sdks/typescript/` | TypeScript SDK (`@agentdecode/sdk`): zero dependencies, Node 18+ |
+
+## Development
+
+```bash
+cd agentdecode
+npm run typecheck && npm test && npm run build
+cd ../sdks/typescript && npm install && npm test
+cd ../python && pip install -e ".[dev]" && pytest
+```
+
+After changing `src/db/schema.ts`, run `npm run db:generate` to write a new migration.
 
 ## License
 

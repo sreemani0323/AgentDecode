@@ -1,0 +1,281 @@
+import 'server-only'
+import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from 'drizzle-orm'
+import { getDb } from '@/db'
+import { alertEvents, alertRules, apiKeys, invites, issueEvents, issues, memberships, projects, scores, spans, traces, users, workspaces, type IssueStatus } from '@/db/schema'
+
+export async function listUserProjects(userId: string) {
+  const db = await getDb()
+  return db
+    .select({ id: projects.id, name: projects.name, workspaceId: projects.workspaceId, workspaceName: workspaces.name, createdAt: projects.createdAt })
+    .from(projects)
+    .innerJoin(memberships, and(eq(memberships.workspaceId, projects.workspaceId), eq(memberships.userId, userId)))
+    .innerJoin(workspaces, eq(workspaces.id, projects.workspaceId))
+    .orderBy(asc(workspaces.name), asc(projects.createdAt))
+}
+
+export async function listUserWorkspaces(userId: string) {
+  const db = await getDb()
+  return db
+    .select({ id: workspaces.id, name: workspaces.name, role: memberships.role })
+    .from(memberships)
+    .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+    .where(eq(memberships.userId, userId))
+    .orderBy(asc(memberships.createdAt))
+}
+
+// ─── Overview ────────────────────────────────────────────────────────────────
+
+export type Range = '24h' | '7d' | '30d'
+export const RANGES: Record<Range, { ms: number; bucket: 'hour' | 'day'; label: string }> = {
+  '24h': { ms: 86_400_000, bucket: 'hour', label: 'Last 24 hours' },
+  '7d': { ms: 7 * 86_400_000, bucket: 'day', label: 'Last 7 days' },
+  '30d': { ms: 30 * 86_400_000, bucket: 'day', label: 'Last 30 days' },
+}
+
+export async function overview(projectId: string, range: Range) {
+  const db = await getDb()
+  const { ms, bucket } = RANGES[range]
+  const since = new Date(Date.now() - ms)
+  const prevSince = new Date(Date.now() - 2 * ms)
+
+  const totals = await db.execute<{ period: string; runs: number; errors: number; cost: number; tokens: number; p50: number | null; p95: number | null; with_issues: number }>(sql`
+    select case when started_at >= ${since.toISOString()}::timestamptz then 'cur' else 'prev' end as period,
+      count(*)::int as runs,
+      count(*) filter (where status = 'error')::int as errors,
+      coalesce(sum(cost_usd), 0)::float8 as cost,
+      coalesce(sum(input_tokens + output_tokens), 0)::float8 as tokens,
+      percentile_cont(0.5) within group (order by duration_ms) as p50,
+      percentile_cont(0.95) within group (order by duration_ms) as p95,
+      count(*) filter (where issue_count > 0)::int as with_issues
+    from traces where project_id = ${projectId} and started_at >= ${prevSince.toISOString()}::timestamptz
+    group by 1`)
+  const cur = totals.rows.find((r) => r.period === 'cur')
+  const prev = totals.rows.find((r) => r.period === 'prev')
+
+  const series = await db.execute<{ bucket: string; ok: number; errors: number; flagged: number; cost: number; p95: number | null }>(sql`
+    with buckets as (
+      select generate_series(date_trunc(${bucket}, ${since.toISOString()}::timestamptz), date_trunc(${bucket}, now()), ${`1 ${bucket}`}::interval) as bucket
+    )
+    select b.bucket::text as bucket,
+      count(t.id) filter (where t.status <> 'error' and t.issue_count = 0)::int as ok,
+      count(t.id) filter (where t.status = 'error')::int as errors,
+      count(t.id) filter (where t.status <> 'error' and t.issue_count > 0)::int as flagged,
+      coalesce(sum(t.cost_usd), 0)::float8 as cost,
+      percentile_cont(0.95) within group (order by t.duration_ms) as p95
+    from buckets b
+    left join traces t on t.project_id = ${projectId} and date_trunc(${bucket}, t.started_at) = b.bucket
+    group by b.bucket order by b.bucket`)
+
+  const models = await db.execute<{ model: string; calls: number; cost: number; tokens: number; p50: number | null }>(sql`
+    select model, count(*)::int as calls, coalesce(sum(cost_usd), 0)::float8 as cost,
+      coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0)::float8 as tokens,
+      percentile_cont(0.5) within group (order by duration_ms) as p50
+    from spans where project_id = ${projectId} and kind = 'llm' and model is not null and started_at >= ${since.toISOString()}::timestamptz
+    group by model order by cost desc, calls desc limit 8`)
+
+  const topIssues = await db
+    .select()
+    .from(issues)
+    .where(and(eq(issues.projectId, projectId), eq(issues.status, 'open'), gte(issues.lastSeenAt, since)))
+    .orderBy(desc(issues.occurrences))
+    .limit(5)
+
+  const anyTrace = await db.select({ id: traces.id }).from(traces).where(eq(traces.projectId, projectId)).limit(1)
+
+  return {
+    hasData: anyTrace.length > 0,
+    cur: normalizeTotals(cur),
+    prev: normalizeTotals(prev),
+    series: series.rows.map((r) => ({ bucket: r.bucket, ok: r.ok, errors: r.errors, flagged: r.flagged, cost: Number(r.cost), p95: r.p95 == null ? null : Number(r.p95) })),
+    bucket,
+    models: models.rows.map((m) => ({ ...m, cost: Number(m.cost), tokens: Number(m.tokens), p50: m.p50 == null ? null : Number(m.p50) })),
+    topIssues,
+  }
+}
+
+function normalizeTotals(r?: { runs: number; errors: number; cost: number; tokens: number; p50: number | null; p95: number | null; with_issues: number }) {
+  const runs = Number(r?.runs ?? 0)
+  return {
+    runs,
+    errors: Number(r?.errors ?? 0),
+    errorRate: runs ? (Number(r?.errors ?? 0) / runs) * 100 : 0,
+    flaggedRate: runs ? (Number(r?.with_issues ?? 0) / runs) * 100 : 0,
+    cost: Number(r?.cost ?? 0),
+    tokens: Number(r?.tokens ?? 0),
+    p50: r?.p50 == null ? null : Number(r.p50),
+    p95: r?.p95 == null ? null : Number(r.p95),
+  }
+}
+
+// ─── Traces ──────────────────────────────────────────────────────────────────
+
+export interface TraceFilters {
+  status?: 'ok' | 'error' | 'running' | 'flagged'
+  q?: string
+  session?: string
+  user?: string
+  issue?: string
+  cursor?: string
+}
+
+export const PAGE_SIZE = 50
+
+export async function listTraces(projectId: string, f: TraceFilters) {
+  const db = await getDb()
+  const where: SQL[] = [eq(traces.projectId, projectId)]
+  if (f.status === 'flagged') where.push(sql`${traces.issueCount} > 0`)
+  else if (f.status) where.push(eq(traces.status, f.status))
+  if (f.session) where.push(eq(traces.sessionId, f.session))
+  if (f.user) where.push(eq(traces.userId, f.user))
+  if (f.issue) where.push(inArray(traces.id, db.select({ id: issueEvents.tracePk }).from(issueEvents).where(eq(issueEvents.issueId, f.issue))))
+  if (f.q) {
+    const like = `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
+    where.push(or(ilike(traces.name, like), eq(traces.traceId, f.q), eq(traces.sessionId, f.q), eq(traces.userId, f.q))!)
+  }
+  if (f.cursor) {
+    const [ts, id] = f.cursor.split('_')
+    const d = new Date(Number(ts))
+    if (!Number.isNaN(d.getTime()) && id) where.push(or(lt(traces.startedAt, d), and(eq(traces.startedAt, d), lt(traces.id, id)))!)
+  }
+  const rows = await db
+    .select({
+      id: traces.id,
+      traceId: traces.traceId,
+      name: traces.name,
+      status: traces.status,
+      startedAt: traces.startedAt,
+      durationMs: traces.durationMs,
+      spanCount: traces.spanCount,
+      llmCalls: traces.llmCalls,
+      inputTokens: traces.inputTokens,
+      outputTokens: traces.outputTokens,
+      costUsd: traces.costUsd,
+      sessionId: traces.sessionId,
+      userId: traces.userId,
+      issueCount: traces.issueCount,
+      tags: traces.tags,
+      input: sql<unknown>`left(${traces.input}::text, 300)`,
+    })
+    .from(traces)
+    .where(and(...where))
+    .orderBy(desc(traces.startedAt), desc(traces.id))
+    .limit(PAGE_SIZE + 1)
+  const hasMore = rows.length > PAGE_SIZE
+  const page = rows.slice(0, PAGE_SIZE)
+  const last = page[page.length - 1]
+  return { rows: page, nextCursor: hasMore && last ? `${last.startedAt.getTime()}_${last.id}` : null }
+}
+
+export async function getTrace(projectId: string, tracePk: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(tracePk)) return null
+  const db = await getDb()
+  const trace = await db.query.traces.findFirst({ where: and(eq(traces.projectId, projectId), eq(traces.id, tracePk)) })
+  if (!trace) return null
+  const [spanRows, traceIssues, traceScores] = await Promise.all([
+    db.select().from(spans).where(eq(spans.tracePk, tracePk)).orderBy(asc(spans.startedAt)),
+    db
+      .select({ id: issues.id, type: issues.type, title: issues.title, status: issues.status, spanId: issueEvents.spanId, message: issueEvents.message })
+      .from(issueEvents)
+      .innerJoin(issues, eq(issues.id, issueEvents.issueId))
+      .where(eq(issueEvents.tracePk, tracePk)),
+    db.select().from(scores).where(eq(scores.tracePk, tracePk)).orderBy(asc(scores.name)),
+  ])
+  return { trace, spans: spanRows, issues: traceIssues, scores: traceScores }
+}
+
+export async function sessionNeighbors(projectId: string, sessionId: string) {
+  const db = await getDb()
+  return db
+    .select({ id: traces.id, name: traces.name, status: traces.status, startedAt: traces.startedAt, issueCount: traces.issueCount })
+    .from(traces)
+    .where(and(eq(traces.projectId, projectId), eq(traces.sessionId, sessionId)))
+    .orderBy(asc(traces.startedAt))
+    .limit(100)
+}
+
+// ─── Issues ──────────────────────────────────────────────────────────────────
+
+export async function listIssues(projectId: string, status: IssueStatus | 'all' = 'open') {
+  const db = await getDb()
+  const where = [eq(issues.projectId, projectId)]
+  if (status !== 'all') where.push(eq(issues.status, status))
+  const rows = await db.select().from(issues).where(and(...where)).orderBy(desc(issues.lastSeenAt)).limit(200)
+  const counts = await db.execute<{ status: IssueStatus; n: number }>(sql`select status, count(*)::int as n from issues where project_id = ${projectId} group by status`)
+  // 14-day daily occurrence sparkline per issue.
+  const ids = rows.map((r) => r.id)
+  const sparks = ids.length
+    ? await db.execute<{ issue_id: string; day: number; n: number }>(sql`
+        select issue_id, (current_date - created_at::date)::int as day, count(*)::int as n
+        from issue_events where issue_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
+          and created_at >= current_date - 13
+        group by 1, 2`)
+    : { rows: [] }
+  const spark = new Map<string, number[]>()
+  for (const r of sparks.rows) {
+    const arr = spark.get(r.issue_id) ?? new Array(14).fill(0)
+    arr[13 - r.day] = r.n
+    spark.set(r.issue_id, arr)
+  }
+  return {
+    rows: rows.map((r) => ({ ...r, spark: spark.get(r.id) ?? new Array(14).fill(0) })),
+    counts: Object.fromEntries(counts.rows.map((c) => [c.status, c.n])) as Partial<Record<IssueStatus, number>>,
+  }
+}
+
+export async function getIssue(projectId: string, issueId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(issueId)) return null
+  const db = await getDb()
+  const issue = await db.query.issues.findFirst({ where: and(eq(issues.projectId, projectId), eq(issues.id, issueId)) })
+  if (!issue) return null
+  const recent = await db
+    .select({ tracePk: traces.id, name: traces.name, startedAt: traces.startedAt, status: traces.status, spanId: issueEvents.spanId, message: issueEvents.message, durationMs: traces.durationMs, sessionId: traces.sessionId, userId: traces.userId })
+    .from(issueEvents)
+    .innerJoin(traces, eq(traces.id, issueEvents.tracePk))
+    .where(eq(issueEvents.issueId, issueId))
+    .orderBy(desc(issueEvents.createdAt))
+    .limit(25)
+  const users = await db.execute<{ n: number }>(sql`
+    select count(distinct t.user_id)::int as n from issue_events e join traces t on t.id = e.trace_pk where e.issue_id = ${issueId} and t.user_id is not null`)
+  return { issue, recent, affectedUsers: users.rows[0]?.n ?? 0 }
+}
+
+// ─── Settings ────────────────────────────────────────────────────────────────
+
+export async function listKeys(projectId: string) {
+  const db = await getDb()
+  return db
+    .select({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix, lastUsedAt: apiKeys.lastUsedAt, revokedAt: apiKeys.revokedAt, createdAt: apiKeys.createdAt })
+    .from(apiKeys)
+    .where(eq(apiKeys.projectId, projectId))
+    .orderBy(desc(apiKeys.createdAt))
+}
+
+export async function listAlerts(projectId: string) {
+  const db = await getDb()
+  const rules = await db.select().from(alertRules).where(eq(alertRules.projectId, projectId)).orderBy(asc(alertRules.createdAt))
+  const events = rules.length
+    ? await db
+        .select({ id: alertEvents.id, ruleId: alertEvents.ruleId, message: alertEvents.message, delivered: alertEvents.delivered, error: alertEvents.error, createdAt: alertEvents.createdAt })
+        .from(alertEvents)
+        .where(inArray(alertEvents.ruleId, rules.map((r) => r.id)))
+        .orderBy(desc(alertEvents.createdAt))
+        .limit(20)
+    : []
+  return { rules, events }
+}
+
+export async function workspaceMembers(workspaceId: string) {
+  const db = await getDb()
+  const members = await db
+    .select({ userId: users.id, email: users.email, name: users.name, role: memberships.role, joinedAt: memberships.createdAt })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(eq(memberships.workspaceId, workspaceId))
+    .orderBy(asc(memberships.createdAt))
+  const pending = await db
+    .select({ id: invites.id, email: invites.email, role: invites.role, expiresAt: invites.expiresAt, createdAt: invites.createdAt })
+    .from(invites)
+    .where(and(eq(invites.workspaceId, workspaceId), sql`${invites.acceptedAt} is null`, gte(invites.expiresAt, new Date())))
+    .orderBy(desc(invites.createdAt))
+  return { members, pending }
+}

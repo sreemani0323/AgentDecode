@@ -1,0 +1,202 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * AgentDecode tokens.
+ * Cool instrument-panel neutrals; one signal colour (amber, the colour of a flight recorder)
+ * reserved for things AgentDecode detected. Span kinds get their own quiet hues.
+ */
+:root {
+  --bg: 243 245 247;
+  --panel: 255 255 255;
+  --sunk: 236 239 243;
+  --ink: 22 32 44;
+  --muted: 88 101 117;
+  --faint: 140 151 164;
+  --line: 218 224 231;
+  --signal: 230 152 0;
+  --signal-ink: 122 72 0;
+  --ok: 26 135 84;
+  --err: 205 55 42;
+  --warn: 196 120 0;
+  --k-agent: 70 85 214;
+  --k-llm: 137 79 216;
+  --k-tool: 14 133 136;
+  --k-retrieval: 186 116 10;
+  --k-chain: 107 119 133;
+  --k-other: 150 160 172;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: 13 18 24;
+    --panel: 20 27 35;
+    --sunk: 16 22 29;
+    --ink: 228 233 239;
+    --muted: 150 162 176;
+    --faint: 104 116 130;
+    --line: 39 50 63;
+    --signal: 245 176 40;
+    --signal-ink: 255 214 140;
+    --ok: 64 186 128;
+    --err: 240 98 84;
+    --warn: 236 166 48;
+    --k-agent: 128 140 255;
+    --k-llm: 178 130 245;
+    --k-tool: 52 190 190;
+    --k-retrieval: 226 160 60;
+    --k-chain: 140 152 168;
+    --k-other: 110 120 132;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: 13 18 24;
+  --panel: 20 27 35;
+  --sunk: 16 22 29;
+  --ink: 228 233 239;
+  --muted: 150 162 176;
+  --faint: 104 116 130;
+  --line: 39 50 63;
+  --signal: 245 176 40;
+  --signal-ink: 255 214 140;
+  --ok: 64 186 128;
+  --err: 240 98 84;
+  --warn: 236 166 48;
+  --k-agent: 128 140 255;
+  --k-llm: 178 130 245;
+  --k-tool: 52 190 190;
+  --k-retrieval: 226 160 60;
+  --k-chain: 140 152 168;
+  --k-other: 110 120 132;
+  color-scheme: dark;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  background: rgb(var(--bg));
+  color: rgb(var(--ink));
+  font-feature-settings: 'ss01', 'cv11';
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--k-agent));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: rgb(var(--signal) / 0.35);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded px-3 h-8 text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply btn bg-ink text-panel hover:bg-ink/85;
+  }
+  .btn-secondary {
+    @apply btn border border-line bg-panel text-ink hover:bg-sunk;
+  }
+  .btn-ghost {
+    @apply btn text-muted hover:text-ink hover:bg-sunk;
+  }
+  .btn-danger {
+    @apply btn border border-err/40 text-err hover:bg-err/10;
+  }
+  .input {
+    @apply block w-full rounded border border-line bg-panel px-2.5 h-9 text-sm text-ink placeholder:text-faint focus:outline-none focus:border-k-agent focus:ring-2 focus:ring-k-agent/20;
+  }
+  .label {
+    @apply block text-sm font-medium text-ink mb-1.5;
+  }
+  .hint {
+    @apply text-xs text-muted mt-1.5;
+  }
+  .panel {
+    @apply rounded-lg border border-line bg-panel;
+  }
+  .table-base {
+    @apply w-full text-sm;
+  }
+  .table-base th {
+    @apply text-left font-medium text-muted text-xs px-3 py-2 border-b border-line whitespace-nowrap;
+  }
+  .table-base td {
+    @apply px-3 py-2.5 border-b border-line align-middle;
+  }
+  .table-base tr:last-child td {
+    @apply border-b-0;
+  }
+  .num {
+    @apply font-mono tabular-nums;
+  }
+  .prose-doc h2 {
+    @apply text-xl font-semibold mt-12 mb-3 scroll-mt-20;
+  }
+  .prose-doc h3 {
+    @apply text-base font-semibold mt-8 mb-2 scroll-mt-20;
+  }
+  .prose-doc p,
+  .prose-doc li {
+    @apply text-[15px] leading-7 text-ink/90;
+  }
+  .prose-doc ul {
+    @apply list-disc pl-5 my-3 space-y-1;
+  }
+  .prose-doc p {
+    @apply my-3;
+  }
+  .prose-doc a {
+    @apply underline decoration-line underline-offset-2 hover:decoration-ink;
+  }
+  .prose-doc code:not(pre code) {
+    @apply font-mono text-[0.85em] bg-sunk border border-line rounded px-1 py-px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Landing hero: one orchestrated replay. Bars draw in order, then the loop lights up. */
+@keyframes hero-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes hero-flag-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hero-loop {
+  to { background-color: rgb(var(--signal)); }
+}
+@keyframes hero-loop-text {
+  to { color: rgb(var(--signal-ink)); }
+}
+.hero-bar {
+  transform-origin: left;
+  animation: hero-grow 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.hero-loop-bar {
+  animation: hero-grow 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both, hero-loop 300ms 2100ms ease forwards;
+}
+.hero-loop-text {
+  animation: hero-loop-text 300ms 2100ms ease forwards;
+}
+.hero-flag {
+  animation: hero-flag-in 450ms 2350ms ease both;
+}

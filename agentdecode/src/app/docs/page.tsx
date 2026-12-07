@@ -1,0 +1,224 @@
+import Link from 'next/link'
+import { CodeBlock } from '@/components/client'
+import { Wordmark } from '@/components/ui'
+import { env } from '@/lib/env'
+
+export const dynamic = 'force-dynamic'
+
+export const metadata = { title: 'Docs', description: 'Send traces from your AI agent to AgentDecode with the Python or TypeScript SDK, OpenTelemetry, or the REST API.' }
+
+const TOC = [
+  ['quickstart', 'Quickstart'],
+  ['python', 'Python SDK'],
+  ['typescript', 'TypeScript SDK'],
+  ['opentelemetry', 'OpenTelemetry'],
+  ['rest-api', 'REST API'],
+  ['concepts', 'Traces, spans and issues'],
+  ['detectors', 'What gets flagged'],
+  ['alerts', 'Alerts'],
+  ['self-hosting', 'Self-hosting'],
+] as const
+
+export default function Docs() {
+  const url = env.appUrl
+  return (
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Wordmark />
+            <span className="text-faint">/</span>
+            <span className="text-sm text-muted">Docs</span>
+          </div>
+          <Link href="/app" className="btn-primary">Dashboard</Link>
+        </div>
+      </header>
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 grid gap-10 lg:grid-cols-[200px_minmax(0,1fr)]">
+        <nav aria-label="On this page" className="hidden lg:block">
+          <ul className="sticky top-20 py-10 space-y-1 text-sm">
+            {TOC.map(([id, label]) => (
+              <li key={id}><a href={`#${id}`} className="block py-1 text-muted hover:text-ink">{label}</a></li>
+            ))}
+          </ul>
+        </nav>
+        <article className="prose-doc max-w-[72ch] py-10 pb-24">
+          <h1 className="text-3xl font-semibold tracking-tight">AgentDecode docs</h1>
+          <p>
+            AgentDecode records what your AI agent does on every run (each LLM call, tool call and retrieval), flags the runs that went wrong,
+            and groups the problems into issues you can fix. This page covers everything you need to send data and run it yourself.
+          </p>
+
+          <h2 id="quickstart">Quickstart</h2>
+          <ol className="list-decimal pl-5 space-y-1 my-3">
+            <li><Link href="/signup">Create an account</Link>. You get a workspace and a first project.</li>
+            <li>On the project overview, create an API key. Keys start with <code>adk_</code> and are shown once.</li>
+            <li>Instrument your agent with one of the options below and run it. Traces appear within a few seconds.</li>
+          </ol>
+          <p>Every option sends to the same server: <code>{url}</code>.</p>
+
+          <h2 id="python">Python SDK</h2>
+          <CodeBlock lang="shell" code="pip install agentdecode" />
+          <p>Decorate the functions that make up your agent. Nesting is tracked automatically, including across <code>async</code> calls and threads started with <code>contextvars</code>.</p>
+          <CodeBlock
+            lang="python"
+            code={`from agentdecode import AgentDecode, observe
+from openai import OpenAI
+
+ad = AgentDecode(api_key="adk_…", base_url="${url}")   # or set AGENTDECODE_API_KEY / AGENTDECODE_BASE_URL
+client = ad.wrap_openai(OpenAI())   # every chat.completions call becomes an LLM span
+
+@observe(kind="tool")
+def lookup_order(order_id: str) -> dict:
+    return orders_api.get(order_id)
+
+@observe(kind="agent", name="support-agent")
+def support_agent(message: str) -> str:
+    order = lookup_order("00048213")
+    reply = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": f"{message}\\n\\nOrder: {order}"}],
+    )
+    return reply.choices[0].message.content
+
+with ad.trace_context(session_id="conv_42", user_id="user_7", tags=["prod"]):
+    support_agent("Where is my order?")`}
+          />
+          <p>Spans are batched and sent in a background thread, retried with backoff, and flushed when the process exits. In short-lived scripts or serverless handlers call <code>ad.flush()</code> before returning.</p>
+          <h3>Manual spans</h3>
+          <CodeBlock
+            lang="python"
+            code={`with ad.span("rerank", kind="retrieval", input={"query": q}) as span:
+    docs = reranker.rank(q, candidates)
+    span.set_output([d.id for d in docs])
+
+with ad.span("call claude", kind="llm", model="claude-sonnet-5-5") as span:
+    msg = anthropic.messages.create(...)
+    span.set_usage(input_tokens=msg.usage.input_tokens, output_tokens=msg.usage.output_tokens)
+    span.set_output(msg.content[0].text)`}
+          />
+
+          <h2 id="typescript">TypeScript SDK</h2>
+          <CodeBlock lang="shell" code="npm install @agentdecode/sdk" />
+          <CodeBlock
+            lang="typescript"
+            code={`import { AgentDecode } from '@agentdecode/sdk'
+import OpenAI from 'openai'
+
+const ad = new AgentDecode({ apiKey: process.env.AGENTDECODE_API_KEY, baseUrl: '${url}' })
+const openai = ad.wrapOpenAI(new OpenAI())
+
+const lookupOrder = ad.observe('lookup_order', { kind: 'tool' }, async (id: string) => ordersApi.get(id))
+
+export const supportAgent = ad.observe('support-agent', { kind: 'agent' }, async (message: string) => {
+  const order = await lookupOrder('00048213')
+  const res = await openai.chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [{ role: 'user', content: \`\${message}\\n\\nOrder: \${JSON.stringify(order)}\` }],
+  })
+  return res.choices[0].message.content
+})
+
+await ad.withTrace({ sessionId: 'conv_42', userId: 'user_7' }, () => supportAgent('Where is my order?'))
+await ad.flush()   // in serverless handlers, before returning`}
+          />
+          <p>Context propagates with <code>AsyncLocalStorage</code>, so nested <code>observe</code> and <code>span</code> calls attach to the right parent without passing anything around. Works in Node 18+, Bun and Deno.</p>
+
+          <h2 id="opentelemetry">OpenTelemetry</h2>
+          <p>
+            If your agent already emits OpenTelemetry spans (OpenLLMetry/Traceloop, OpenInference/Phoenix, the Vercel AI SDK&apos;s <code>experimental_telemetry</code>, or your own GenAI semantic-convention spans),
+            point the OTLP exporter at AgentDecode. Both <code>http/protobuf</code> and <code>http/json</code> work, gzip included.
+          </p>
+          <CodeBlock
+            lang="shell"
+            code={`export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${url}/api/otlp/v1/traces
+export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
+          />
+          <p>Span kinds, models, token counts, prompts, completions, tool arguments and results, exceptions, and <code>session.id</code> / <code>user.id</code> are mapped automatically.</p>
+
+          <h2 id="rest-api">REST API</h2>
+          <p>All endpoints take <code>Authorization: Bearer adk_…</code>, accept bodies up to 5 MB (gzip allowed), and are idempotent: resending a span with the same <code>trace_id</code> and <code>span_id</code> updates it instead of duplicating it. Send a span once when it starts and again when it ends if you want running runs to show up live.</p>
+          <h3>POST /api/v1/traces</h3>
+          <CodeBlock
+            lang="json"
+            code={`{
+  "spans": [{
+    "trace_id": "run-8f2c",            // groups spans into one run (any string ≤ 128 chars)
+    "span_id": "s1",
+    "parent_span_id": null,            // null for the root step
+    "name": "support-agent",
+    "kind": "agent",                   // agent | llm | tool | retrieval | chain | other
+    "status": "ok",                    // ok | error
+    "status_message": null,            // the error message when status is "error"
+    "start_time": "2026-12-07T10:00:00.000Z",   // ISO 8601, or epoch s / ms / µs / ns
+    "end_time": "2026-12-07T10:00:02.310Z",
+    "model": "gpt-4o-mini",            // LLM spans
+    "input": [{"role": "user", "content": "Where is my order?"}],
+    "output": {"role": "assistant", "content": "It ships Thursday."},
+    "usage": {"input_tokens": 1180, "output_tokens": 64},
+    "cost_usd": null,                  // computed from the model's list price when omitted
+    "attributes": {"finish_reason": "stop"}
+  }],
+  "traces": [{
+    "trace_id": "run-8f2c",
+    "session_id": "conv_42",           // optional: groups runs into a conversation
+    "user_id": "user_7",               // optional: your end user's id
+    "tags": ["prod"],
+    "metadata": {"release": "1.4.2"}
+  }]
+}`}
+          />
+          <p>Responds <code>202</code> with <code>{'{"accepted": {"traces": 1, "spans": 1}}'}</code>. On <code>429</code> or <code>503</code>, retry after the <code>Retry-After</code> header.</p>
+          <h3>POST /api/v1/scores</h3>
+          <p>Attach user feedback, test results or your own evals to a run. Sending the same name again replaces the value.</p>
+          <CodeBlock lang="json" code={`{ "trace_id": "run-8f2c", "name": "thumbs_up", "value": 1, "comment": "solved my problem" }`} />
+
+          <h2 id="concepts">Traces, spans and issues</h2>
+          <ul>
+            <li><strong>Trace</strong>: one run of your agent, from request to answer. Its name, input, output, status and timing come from its root span unless you set them on the trace.</li>
+            <li><strong>Span</strong>: one step inside a run: an LLM call, a tool call, a retrieval, or a step of your own. Spans nest through <code>parent_span_id</code>.</li>
+            <li><strong>Session</strong>: runs that share a <code>session_id</code>, such as the turns of one conversation.</li>
+            <li><strong>Issue</strong>: a problem found in one or more runs. Findings with the same cause share an issue, so you see one row with a count, not a flood. Resolve an issue and it reopens automatically if it happens again.</li>
+          </ul>
+
+          <h2 id="detectors">What gets flagged</h2>
+          <ul>
+            <li><strong>Error</strong>: any span with status error. Grouped by step name and message, with ids, numbers, URLs and quoted values ignored.</li>
+            <li><strong>Loop</strong>: a tool called 3 or more times with identical input in one run.</li>
+            <li><strong>Empty answer</strong>: an LLM call that finished with no content and no tool calls.</li>
+            <li><strong>Truncated</strong>: an LLM call with finish reason <code>length</code> or <code>max_tokens</code>.</li>
+            <li><strong>Slow call</strong>: an LLM call over 30 seconds.</li>
+            <li><strong>Expensive run</strong>: a run costing more than $1.</li>
+            <li><strong>Runaway run</strong>: more than 250 steps in one run.</li>
+            <li><strong>Low quality</strong>: with the LLM judge on, a run scored below 0.5.</li>
+          </ul>
+          <p>All thresholds are per project, under Settings. AI diagnosis and the LLM judge need an AI provider key on the server (see below).</p>
+
+          <h2 id="alerts">Alerts</h2>
+          <p>Alerts watch failure rate, p95 run time, spend over a window, or new and returning issues. They go to email (via Resend) or to any HTTPS webhook. Slack and Discord incoming webhooks display the message as-is. Each rule waits an hour after firing before it fires again, and rate alerts need at least 5 runs in the window.</p>
+
+          <h2 id="self-hosting">Self-hosting</h2>
+          <p>AgentDecode is a single Next.js app backed by Postgres. The quickest way to run it:</p>
+          <CodeBlock lang="shell" code={`git clone https://github.com/sreemani0323/AgentDecode
+cd AgentDecode
+docker compose up -d        # app on :3000, Postgres 17 alongside`} />
+          <p>Migrations run on startup. Without <code>DATABASE_URL</code>, the app uses an embedded Postgres (PGlite) in <code>.data/</code>, which is fine for local development and trying things out.</p>
+          <h3>Configuration</h3>
+          <ul>
+            <li><code>DATABASE_URL</code>: Postgres connection string (Supabase, Neon, RDS, your own). Set <code>DATABASE_SSL=true</code> for managed providers that need TLS.</li>
+            <li><code>APP_URL</code>: the public URL, used in emails, alerts and snippets.</li>
+            <li><code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code> (+ optional <code>OPENAI_BASE_URL</code> for Groq, OpenRouter, Ollama…) and <code>AI_MODEL</code>: turn on AI diagnosis and the LLM judge.</li>
+            <li><code>RESEND_API_KEY</code>, <code>EMAIL_FROM</code>: email for alerts, invites and password resets.</li>
+            <li><code>DISABLE_SIGNUPS=true</code>: only invited users can join.</li>
+            <li><code>CRON_SECRET</code>: protects <code>/api/cron/worker</code>, which serverless hosts call to process background jobs.</li>
+          </ul>
+          <h3>Serverless (Vercel)</h3>
+          <p>
+            On Vercel there is no long-running process, so background work runs right after each ingest request and on a schedule.
+            Set <code>CRON_SECRET</code> and keep the cron entry in <code>vercel.json</code>; on plans without minute-level cron, call
+            <code>{` ${url}/api/cron/worker`}</code> every minute from any scheduler with <code>Authorization: Bearer $CRON_SECRET</code>.
+          </p>
+        </article>
+      </div>
+    </div>
+  )
+}
