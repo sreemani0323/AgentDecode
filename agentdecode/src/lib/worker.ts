@@ -30,6 +30,8 @@ export async function scheduleMaintenance() {
   const db = await getDb()
   const hour = new Date().toISOString().slice(0, 13)
   await enqueue(db, 'purge_retention', {}, { dedupeKey: `purge:${hour}` })
+  // Yesterday's summaries; repeat runs are no-ops because each notification is created once.
+  await enqueue(db, 'daily_digest', {}, { dedupeKey: `digest:${hour.slice(0, 10)}`, delayMs: 60_000 })
 }
 
 const g = globalThis as unknown as { __adWorker?: NodeJS.Timeout }

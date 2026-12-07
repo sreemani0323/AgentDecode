@@ -10,6 +10,8 @@ import { limiter } from '../rate-limit'
 import { admitBatch, policyFor, type Admission, type AdmissionPolicy } from './admit'
 import { LIMITS, type NormalizedBatch } from './types'
 import { writeBatch } from './write'
+import { notifySafely } from '../notifications'
+import { utcDay } from './admit'
 
 export function apiError(status: number, error: string, headers?: Record<string, string>) {
   return NextResponse.json({ error }, { status, headers })
@@ -116,6 +118,8 @@ export function parseJsonBody(buf: Uint8Array): unknown | Response {
   }
 }
 
+const limitNotified = ((globalThis as unknown as { __adLimitNotified?: Set<string> }).__adLimitNotified ??= new Set<string>())
+
 export type IngestOutcome = { traces: number; spans: number; admission: Admission }
 
 /** 429 for a request whose new runs were all refused by the daily limit; null otherwise. */
@@ -132,7 +136,22 @@ export async function ingest(auth: Authed, batch: NormalizedBatch): Promise<Inge
   const db = await getDb()
   try {
     const admission = await admitBatch(db, projectId, batch, auth.policy)
-    if (admission.limited > 0) log.warn('ingest.limited', { projectId, limited: admission.limited })
+    if (admission.limited > 0) {
+      log.warn('ingest.limited', { projectId, limited: admission.limited })
+      // Tell the team once per project per day; the in-memory check keeps repeated 429s off the database.
+      const key = `${projectId}:${utcDay()}`
+      if (!limitNotified.has(key)) {
+        limitNotified.add(key)
+        if (limitNotified.size > 10_000) limitNotified.clear()
+        await notifySafely(db, projectId, {
+          kind: 'limit_reached',
+          title: 'Daily run limit reached',
+          body: `New runs are refused until midnight UTC (limit: ${auth.policy.dailyRunLimit.toLocaleString('en-US')} a day). Raise the limit or lower the share of runs kept in Setup and settings.`,
+          link: `/app/${projectId}/settings`,
+          dedupeKey: `limit:${utcDay()}`,
+        })
+      }
+    }
     const written = await writeBatch(db, projectId, admission.batch)
     const result = { ...written, admission }
     after(async () => {

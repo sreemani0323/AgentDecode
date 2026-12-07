@@ -23,6 +23,7 @@ const TOC = [
   ['detectors', 'What gets flagged'],
   ['data', 'Your data'],
   ['architecture', 'How it is built'],
+  ['notifications', 'Notifications'],
   ['alerts', 'Alerts'],
   ['self-hosting', 'Self-hosting'],
   ['accounts', 'Accounts and sign-in'],
@@ -288,6 +289,17 @@ verdict=$(curl -s "${url}/api/v1/releases" -H "Authorization: Bearer $AGENTDECOD
             <li><strong>Least-privilege keys.</strong> Keys are per project and either upload or read, stored as SHA-256 hashes, and revoked within 30 seconds.</li>
             <li><strong>Audit log.</strong> Changes to keys, people, project settings, alerts and issue status are recorded with who made them, and shown to owners and admins on the Team page.</li>
           </ul>
+
+          <h2 id="notifications">Notifications</h2>
+          <p>Everyone in a workspace gets notifications in their <strong>Inbox</strong> without setting anything up, and without email:</p>
+          <ul>
+            <li><strong>New issue</strong> and <strong>Issue came back</strong>: a new kind of problem, or a resolved one happening again.</li>
+            <li><strong>Alert</strong>: one of the project&rsquo;s alert rules fired (in addition to its email or webhook).</li>
+            <li><strong>Worse release</strong>: the newest release is measurably worse than the one before (see <a href="#releases">Releases</a>).</li>
+            <li><strong>Daily limit reached</strong>: the project started refusing runs for the day.</li>
+            <li><strong>Daily summary</strong>: yesterday&rsquo;s runs, problem rate and new issues, per project, after midnight UTC.</li>
+          </ul>
+          <p>Each person picks which kinds they get under Account. <strong>Browser notifications</strong> can be turned on per browser there too; they appear while AgentDecode is open in a tab, including background tabs. Notifications are kept for 90 days. Example projects never notify.</p>
 
           <h2 id="alerts">Alerts</h2>
           <p>Alerts watch failure rate, p95 run time, spend over a window, or new and returning issues. They go to email (via Resend) or to any HTTPS webhook. Slack and Discord incoming webhooks display the message as-is. Each rule waits an hour after firing before it fires again, and rate alerts need at least 5 runs in the window.</p>

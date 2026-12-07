@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
+import { useInbox } from './notify'
 import { ThemeSwitch, type Theme } from './theme'
 import { Logo } from './ui'
 
@@ -13,8 +14,9 @@ type P = { id: string; name: string; workspaceName: string; isExample: boolean }
  * Navigation names are what users call things ("Runs"), not internal terms ("traces").
  * The open-issue count is the only orange in the sidebar: it is the one number that asks for attention.
  */
-export function Sidebar({ projectId, projects, user, openIssues, logout, theme }: { projectId?: string; projects: P[]; user: { name: string; email: string }; openIssues?: number; logout: () => Promise<void>; theme: Theme }) {
+export function Sidebar({ projectId, projects, user, openIssues, unread: initialUnread = 0, logout, theme }: { projectId?: string; projects: P[]; user: { name: string; email: string }; openIssues?: number; unread?: number; logout: () => Promise<void>; theme: Theme }) {
   const pathname = usePathname()
+  const unread = useInbox(initialUnread)
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [pathname])
   const current = projects.find((p) => p.id === projectId)
@@ -57,6 +59,14 @@ export function Sidebar({ projectId, projects, user, openIssues, logout, theme }
         </nav>
       )}
       <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-3">
+        <Link href="/app/inbox" className={item(pathname === '/app/inbox')} aria-current={pathname === '/app/inbox' ? 'page' : undefined}>
+          Inbox
+          {unread > 0 && (
+            <span className="num text-[12px] font-bold rounded-full bg-ink text-panel min-w-[1.5rem] px-1.5 h-5 grid place-items-center" aria-label={`${unread} unread`}>
+              {unread > 99 ? '99+' : unread}
+            </span>
+          )}
+        </Link>
         <Link href="/docs" className={item(false)}>Docs</Link>
         <Link href="/app/workspace" className={item(pathname === '/app/workspace')} aria-current={pathname === '/app/workspace' ? 'page' : undefined}>Team</Link>
         <Link href="/app/account" className={item(pathname === '/app/account')} aria-current={pathname === '/app/account' ? 'page' : undefined}>

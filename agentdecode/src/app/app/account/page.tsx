@@ -9,6 +9,9 @@ import { fmtDateTime, fmtRelative } from '@/lib/format'
 import { Shell } from '../shell'
 import { disconnectProvider, resendVerification, signOutOtherSessions, signOutSession } from './actions'
 import { DeleteAccountForm, NameForm, PasswordForm } from './forms'
+import { BrowserNotifications } from '@/components/notify'
+import { isMuted, KIND_LABEL, KINDS } from '@/lib/notifications'
+import { NotificationPrefsForm } from '../inbox/prefs-form'
 
 export const metadata = { title: 'Account' }
 
@@ -26,7 +29,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const db = await getDb()
   const [sessions, row, mine, sole] = await Promise.all([
     db.select().from(authSessions).where(eq(authSessions.userId, me.id)).orderBy(desc(authSessions.lastSeenAt)),
-    db.query.users.findFirst({ where: eq(users.id, me.id), columns: { githubId: true, googleId: true, emailVerifiedAt: true, createdAt: true } }),
+    db.query.users.findFirst({ where: eq(users.id, me.id), columns: { githubId: true, googleId: true, emailVerifiedAt: true, createdAt: true, notificationPrefs: true } }),
     currentSessionHash(),
     db
       .select({ name: workspaces.name })
@@ -106,6 +109,16 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               <PasswordForm hasPassword={me.hasPassword} />
             </>
           )}
+        </section>
+
+        <section className="panel p-6" aria-labelledby="notifications-h" id="notifications">
+          <h2 id="notifications-h" className="text-[17px] font-bold">Notifications</h2>
+          <p className="text-muted mt-1 mb-4 max-w-measure">They arrive in your <a className="link" href="/app/inbox">Inbox</a> for every project in your workspaces. Each person chooses their own.</p>
+          <NotificationPrefsForm kinds={KINDS.map((k) => ({ id: k, ...KIND_LABEL[k], on: !isMuted(row?.notificationPrefs, k) }))} />
+          <div className="mt-6 border-t border-line pt-5">
+            <h3 className="text-[15px] font-bold mb-2">Browser notifications</h3>
+            <BrowserNotifications />
+          </div>
         </section>
 
         <section className="panel" aria-labelledby="sessions-h">

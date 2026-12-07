@@ -19,6 +19,15 @@ const id = () => uuid('id').primaryKey().defaultRandom()
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 const ts = (name: string) => timestamp(name, { withTimezone: true })
 
+// ─── Notifications ───────────────────────────────────────────────────────────
+
+export type NotificationKind = 'issue_new' | 'issue_regressed' | 'alert' | 'release_worse' | 'limit_reached' | 'digest'
+
+/** Per-user choices. Every kind is on unless listed in `muted`. */
+export interface NotificationPrefs {
+  muted?: NotificationKind[]
+}
+
 // ─── Identity ────────────────────────────────────────────────────────────────
 
 export const users = pgTable(
@@ -36,6 +45,7 @@ export const users = pgTable(
      * provider that reports the address as verified. Gates linking a provider to this account.
      */
     emailVerifiedAt: ts('email_verified_at'),
+    notificationPrefs: jsonb('notification_prefs').$type<NotificationPrefs>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [
@@ -451,6 +461,37 @@ export const auditEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('audit_events_workspace_idx').on(t.workspaceId, t.createdAt.desc())],
+)
+
+// ─── Notifications ───────────────────────────────────────────────────────────
+
+/**
+ * The in-app inbox: one row per person per event, so read state is personal. `dedupeKey` makes
+ * creating a notification idempotent (a retried job or a repeated 429 can't notify twice).
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<NotificationKind>().notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    /** Path inside the app, e.g. /app/<project>/issues/<id>. */
+    link: text('link').notNull(),
+    dedupeKey: text('dedupe_key').notNull(),
+    readAt: ts('read_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('notifications_user_dedupe_idx').on(t.userId, t.dedupeKey),
+    index('notifications_user_created_idx').on(t.userId, t.createdAt.desc()),
+  ],
 )
 
 // ─── Background jobs ─────────────────────────────────────────────────────────

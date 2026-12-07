@@ -8,6 +8,7 @@ import { env } from './env'
 import { enqueue, type Handler, type JobType } from './jobs'
 import { log } from './log'
 import { sendEmail, sendWebhook } from './notify'
+import { checkReleaseRegression, notifySafely, sendDigests } from './notifications'
 import { reconcileRollups, recomputeRollups, truncHour } from './rollups'
 
 type AlertRuleRow = typeof alertRules.$inferSelect
@@ -239,7 +240,17 @@ export async function checkAlerts(db: DB, projectId: string) {
     const subject = `[${project.name}] ${rule.name}: ${METRIC_LABEL[rule.metric](value)}`
     const body = `Over the last ${rule.windowMinutes} minutes, ${METRIC_LABEL[rule.metric](value)} (threshold ${rule.threshold}).\n${sample} runs in window.\n\nOpen traces: ${link}`
     await deliver(db, rule, value, subject, body, { type: 'metric_alert', project: project.name, rule: rule.name, metric: rule.metric, value, threshold: rule.threshold, url: link })
+    await notifySafely(db, projectId, {
+      kind: 'alert',
+      title: `${rule.name}: ${METRIC_LABEL[rule.metric](value)}`,
+      body: `Over the last ${rule.windowMinutes} minutes (threshold ${rule.metric === 'p95_latency_ms' ? `${rule.threshold / 1000}s` : rule.threshold}), across ${sample} runs.`,
+      link: `/app/${projectId}/traces`,
+      dedupeKey: `alert:${rule.id}:${new Date().toISOString().slice(0, 16)}`,
+    })
   }
+  // A new release that made things worse is worth knowing about even without an alert rule.
+  const { releaseStats } = await import('./queries')
+  await checkReleaseRegression(db, projectId, await releaseStats(projectId, 14, 2))
 }
 
 export async function issueAlert(db: DB, issueId: string, regression: boolean) {
@@ -252,6 +263,13 @@ export async function issueAlert(db: DB, issueId: string, regression: boolean) {
     .from(alertRules)
     .where(and(eq(alertRules.projectId, issue.projectId), eq(alertRules.enabled, true), eq(alertRules.metric, 'new_issue')))
   const link = `${env.appUrl}/app/${issue.projectId}/issues/${issue.id}`
+  await notifySafely(db, issue.projectId, {
+    kind: regression ? 'issue_regressed' : 'issue_new',
+    title: issue.title,
+    body: issue.detail ?? '',
+    link: `/app/${issue.projectId}/issues/${issue.id}`,
+    dedupeKey: regression ? `issue:${issue.id}:regressed:${issue.lastSeenAt.toISOString()}` : `issue:${issue.id}:new`,
+  })
   for (const rule of rules) {
     const subject = `[${project.name}] ${regression ? 'Regression' : 'New issue'}: ${issue.title}`
     const body = `${issue.detail ?? ''}\n\nOpen issue: ${link}`
@@ -278,6 +296,7 @@ export async function purgeRetention(db: DB) {
     delete from trace_rollups r using projects p
     where r.project_id = p.id and r.hour < now() - make_interval(days => p.retention_days) - interval '1 hour'`)
   await db.execute(sql`delete from project_usage where day < current_date - 400`)
+  await db.execute(sql`delete from notifications where created_at < now() - interval '90 days'`)
   const rebuilt = await reconcileRollups(db)
   if (rebuilt) log.info('rollups.reconciled', { hours: rebuilt })
 }
@@ -288,5 +307,6 @@ export const handlers: Record<JobType, Handler> = {
   check_alerts: (db, p) => checkAlerts(db, String(p.projectId)),
   issue_alert: (db, p) => issueAlert(db, String(p.issueId), Boolean(p.regression)),
   purge_retention: (db) => purgeRetention(db),
+  daily_digest: (db) => sendDigests(db).then(() => undefined),
   rollup: (db, p) => recomputeRollups(db, String(p.projectId), [new Date(String(p.hour))]),
 }
