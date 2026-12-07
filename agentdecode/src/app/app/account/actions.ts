@@ -10,6 +10,8 @@ import { currentSessionHash, destroySession, requireUser } from '@/lib/auth'
 import { hashPassword, verifyPassword } from '@/lib/crypto'
 import { invalidateKeyCache } from '@/lib/ingest/http'
 import { passwordSchema } from '@/lib/password'
+import { sendVerification } from '@/lib/email-verification'
+import { limiter } from '@/lib/rate-limit'
 
 export type AccountState = { error?: string; ok?: string } | undefined
 
@@ -87,4 +89,30 @@ export async function deleteAccount(_prev: AccountState, form: FormData): Promis
   invalidateKeyCache()
   await destroySession()
   redirect('/?deleted=1')
+}
+
+/** Send a new "Confirm your email" link to the signed-in user's address. */
+export async function resendVerification(): Promise<AccountState> {
+  const me = await requireUser()
+  const rl = limiter('verify-email', 3, 3 / 3600).take(me.id)
+  if (!rl.ok) return { error: 'You’ve asked for three links in the last hour. Check your spam folder, or try again later.' }
+  const db = await getDb()
+  const row = await db.query.users.findFirst({ where: eq(users.id, me.id), columns: { emailVerifiedAt: true } })
+  if (row?.emailVerifiedAt) return { ok: 'Your email is already confirmed.' }
+  const sent = await sendVerification(db, me)
+  return sent.delivered ? { ok: `Confirmation link sent to ${me.email}.` } : { error: 'This server can’t send email yet (RESEND_API_KEY isn’t set). Ask whoever runs it.' }
+}
+
+/** Remove GitHub or Google sign-in, as long as another way to sign in remains. */
+export async function disconnectProvider(provider: 'github' | 'google'): Promise<AccountState> {
+  const me = await requireUser()
+  if (provider !== 'github' && provider !== 'google') return { error: 'Unknown provider.' }
+  const db = await getDb()
+  const row = await db.query.users.findFirst({ where: eq(users.id, me.id), columns: { passwordHash: true, githubId: true, googleId: true } })
+  if (!row) return { error: 'Account not found.' }
+  const remaining = [row.passwordHash, provider === 'github' ? row.googleId : row.githubId].filter(Boolean).length
+  if (remaining === 0) return { error: 'This is your only way to sign in. Set a password first, then disconnect it.' }
+  await db.update(users).set(provider === 'github' ? { githubId: null } : { googleId: null }).where(eq(users.id, me.id))
+  revalidatePath('/app/account')
+  return { ok: `${provider === 'github' ? 'GitHub' : 'Google'} disconnected.` }
 }

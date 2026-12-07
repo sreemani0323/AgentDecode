@@ -4,9 +4,10 @@ import { PageHeader } from '@/components/ui'
 import { getDb } from '@/db'
 import { authSessions, memberships, users, workspaces } from '@/db/schema'
 import { currentSessionHash, requireUser } from '@/lib/auth'
+import { env } from '@/lib/env'
 import { fmtDateTime, fmtRelative } from '@/lib/format'
 import { Shell } from '../shell'
-import { signOutOtherSessions, signOutSession } from './actions'
+import { disconnectProvider, resendVerification, signOutOtherSessions, signOutSession } from './actions'
 import { DeleteAccountForm, NameForm, PasswordForm } from './forms'
 
 export const metadata = { title: 'Account' }
@@ -19,12 +20,13 @@ function device(ua: string | null) {
   return os ? `${browser} on ${os}` : browser
 }
 
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ connected?: string; error?: string }> }) {
+  const { connected, error } = await searchParams
   const me = await requireUser()
   const db = await getDb()
   const [sessions, row, mine, sole] = await Promise.all([
     db.select().from(authSessions).where(eq(authSessions.userId, me.id)).orderBy(desc(authSessions.lastSeenAt)),
-    db.query.users.findFirst({ where: eq(users.id, me.id), columns: { githubId: true, createdAt: true } }),
+    db.query.users.findFirst({ where: eq(users.id, me.id), columns: { githubId: true, googleId: true, emailVerifiedAt: true, createdAt: true } }),
     currentSessionHash(),
     db
       .select({ name: workspaces.name })
@@ -45,12 +47,58 @@ export default async function AccountPage() {
 
         <section className="panel p-6" aria-labelledby="signin-h">
           <h2 id="signin-h" className="text-[17px] font-bold">Sign-in methods</h2>
-          <dl className="mt-3 mb-5 grid grid-cols-[8rem_1fr] gap-y-1.5 text-[15px]">
-            <dt className="text-muted">Password</dt>
-            <dd>{me.hasPassword ? 'Set' : 'Not set. You sign in with GitHub.'}</dd>
-            <dt className="text-muted">GitHub</dt>
-            <dd>{row?.githubId ? 'Connected' : 'Not connected'}</dd>
-          </dl>
+          {connected && (
+            <p role="status" className="mt-3 rounded-md border border-ok/40 bg-ok/5 px-3 py-2.5 text-[14px] text-ok font-semibold">
+              {connected === 'google' ? 'Google' : 'GitHub'} is connected. You can now sign in with it.
+            </p>
+          )}
+          {error === 'oauth_in_use' && (
+            <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger/5 px-3 py-2.5 text-[14px] text-danger font-semibold">
+              That account is already connected to a different AgentDecode account. Sign in with it there and disconnect it first.
+            </p>
+          )}
+          <ul className="mt-3 mb-6 divide-y divide-line border-y border-line">
+            <li className="flex flex-wrap items-center gap-3 py-3">
+              <span className="w-24 text-muted">Email</span>
+              <span className="flex-1 min-w-0">
+                {me.email}{' '}
+                {row?.emailVerifiedAt ? <span className="text-[13px] font-semibold text-ok">Confirmed</span> : <span className="text-[13px] text-muted">Not confirmed yet</span>}
+              </span>
+              {!row?.emailVerifiedAt && (
+                <ActionButton action={resendVerification} className="btn-secondary btn-sm" pendingText="Sending…">
+                  Send confirmation link
+                </ActionButton>
+              )}
+            </li>
+            <li className="flex flex-wrap items-center gap-3 py-3">
+              <span className="w-24 text-muted">Password</span>
+              <span className="flex-1">{me.hasPassword ? 'Set' : 'Not set'}</span>
+            </li>
+            {(['google', 'github'] as const).map((p) => {
+              const on = p === 'google' ? !!row?.googleId : !!row?.githubId
+              const name = p === 'google' ? 'Google' : 'GitHub'
+              if (!on && !env[p].enabled) return null
+              return (
+                <li key={p} className="flex flex-wrap items-center gap-3 py-3">
+                  <span className="w-24 text-muted">{name}</span>
+                  <span className="flex-1">{on ? 'Connected' : 'Not connected'}</span>
+                  {on ? (
+                    <ActionButton
+                      action={disconnectProvider.bind(null, p)}
+                      className="btn-ghost btn-sm"
+                      pendingText="Disconnecting…"
+                      confirm={{ title: `Disconnect ${name}?`, body: `You won't be able to sign in with ${name} until you connect it again.`, action: 'Disconnect' }}
+                    >
+                      Disconnect
+                    </ActionButton>
+                  ) : (
+                    <a href={`/api/auth/${p}`} className="btn-secondary btn-sm">Connect {name}</a>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          <h3 className="font-bold mb-3">{me.hasPassword ? 'Change password' : 'Set a password'}</h3>
           <PasswordForm hasPassword={me.hasPassword} />
         </section>
 

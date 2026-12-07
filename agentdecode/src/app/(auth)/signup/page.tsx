@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { env } from '@/lib/env'
-import { AuthForm, GitHubButton } from '../auth-form'
+import { AuthForm, ProviderButtons } from '../auth-form'
 import { redirectIfSignedIn } from '../guard'
 
 export const metadata = { title: 'Create an account' }
@@ -24,7 +24,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
       <p className="text-muted mt-1 mb-7">
         Free, no card needed. Already have one? <Link className="link" href={`/login${invite ? `?invite=${invite}` : ''}`}>Log in</Link>
       </p>
-      {env.github.enabled && !invite && <GitHubButton label="Sign up with GitHub" />}
+      {!invite && <ProviderButtons github={env.github.enabled} google={env.google.enabled} verb="Sign up" />}
       <AuthForm mode="signup" invite={invite} email={email} />
       <p className="hint mt-5">
         By creating an account you agree that your agent data is handled as described on the <Link href="/security" className="link">security and data page</Link>.

@@ -20,6 +20,9 @@ const account = await import('@/app/app/account/actions')
 const { authenticate, invalidateKeyCache } = await import('@/lib/ingest/http')
 const { passwordSchema } = await import('@/lib/password')
 const { isPublicIp } = await import('@/lib/notify')
+const oauth = await import('@/lib/oauth')
+const verification = await import('@/lib/email-verification')
+const { sha256 } = await import('@/lib/crypto')
 
 type DB = Awaited<ReturnType<typeof getDb>>
 let db: DB
@@ -215,5 +218,80 @@ describe('webhook targets', () => {
   it('treats private, loopback and link-local addresses as not public', () => {
     for (const a of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.1']) expect(isPublicIp(a)).toBe(false)
     for (const a of ['8.8.8.8', '140.82.112.3', '2606:4700::1111']) expect(isPublicIp(a)).toBe(true)
+  })
+})
+
+describe('sign-in with Google or GitHub', () => {
+  const google = (email: string | null, id = `g-${++n}`) => ({ providerId: id, email, name: 'Someone' })
+
+  it('removes a squatter: an unconfirmed account loses its password and sessions when the real owner signs in', async () => {
+    // Someone signs up first with an address they don't own...
+    const squatter = await signUp('Mallory')
+    expect(squatter.user.emailVerifiedAt).toBeNull()
+    // ...then the address's owner signs in with Google, which verified it.
+    const r = await oauth.signInWithProvider(db, 'google', google(squatter.email))
+    expect(r).toEqual({ userId: squatter.user.id, created: false })
+    const after = (await db.query.users.findFirst({ where: eq(S.users.id, squatter.user.id) }))!
+    expect(after.passwordHash).toBeNull()
+    expect(after.googleId).toBeTruthy()
+    expect(after.emailVerifiedAt).not.toBeNull()
+    as(squatter)
+    expect(await auth.getUser()).toBeNull() // the squatter's session is gone
+  })
+
+  it('keeps the password and sessions of an account whose email was already confirmed', async () => {
+    const a = await signUp('Nia')
+    await db.update(S.users).set({ emailVerifiedAt: new Date() }).where(eq(S.users.id, a.user.id))
+    await oauth.signInWithProvider(db, 'github', google(a.email))
+    const after = (await db.query.users.findFirst({ where: eq(S.users.id, a.user.id) }))!
+    expect(after.passwordHash).toMatch(/^scrypt\$/)
+    expect(after.githubId).toBeTruthy()
+    as(a)
+    expect(await auth.getUser()).not.toBeNull()
+  })
+
+  it('creates a confirmed account for a new address, and signs the same provider account back in', async () => {
+    const profile = google('new-person@example.test')
+    const r = await oauth.signInWithProvider(db, 'google', profile)
+    expect(r).toMatchObject({ created: true })
+    const u = (await db.query.users.findFirst({ where: eq(S.users.googleId, profile.providerId) }))!
+    expect(u.emailVerifiedAt).not.toBeNull()
+    expect(u.passwordHash).toBeNull()
+    expect(await oauth.signInWithProvider(db, 'google', { ...profile, email: 'changed@example.test' })).toEqual({ userId: u.id, created: false })
+  })
+
+  it('refuses unverified provider emails and closed sign-ups', async () => {
+    expect(await oauth.signInWithProvider(db, 'google', google(null))).toEqual({ error: 'email' })
+    expect(await oauth.signInWithProvider(db, 'google', google('closed@example.test'), false)).toEqual({ error: 'signups_closed' })
+  })
+
+  it('connects a provider to the signed-in account, but not one that belongs to someone else', async () => {
+    const a = await signUp('Oz')
+    const b = await signUp('Pia')
+    const profile = google('oz-other@example.test')
+    expect(await oauth.linkProvider(db, 'google', profile, a.user.id)).toEqual({ ok: true })
+    expect(await oauth.linkProvider(db, 'google', profile, b.user.id)).toEqual({ error: 'in_use' })
+    // A different address at the provider doesn't confirm this account's address.
+    expect((await db.query.users.findFirst({ where: eq(S.users.id, a.user.id) }))?.emailVerifiedAt).toBeNull()
+  })
+
+  it('will not disconnect the only way to sign in', async () => {
+    const profile = google('only-google@example.test')
+    const r = (await oauth.signInWithProvider(db, 'google', profile)) as { userId: string }
+    jar.clear()
+    await auth.createSession(r.userId)
+    expect(await account.disconnectProvider('google')).toHaveProperty('error')
+  })
+})
+
+describe('email confirmation', () => {
+  it('confirms once, then the link stops working', async () => {
+    const a = await signUp('Quin')
+    const token = 'confirm-' + a.user.id
+    await db.insert(S.emailVerifications).values({ tokenHash: sha256(token), userId: a.user.id, expiresAt: new Date(Date.now() + 60_000) })
+    expect(await verification.confirmVerification(db, token)).toBe(a.user.id)
+    expect((await db.query.users.findFirst({ where: eq(S.users.id, a.user.id) }))?.emailVerifiedAt).not.toBeNull()
+    expect(await verification.confirmVerification(db, token)).toBeNull()
+    expect(await verification.confirmVerification(db, 'unknown')).toBeNull()
   })
 })

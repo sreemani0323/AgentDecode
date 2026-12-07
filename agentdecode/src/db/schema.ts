@@ -26,13 +26,34 @@ export const users = pgTable(
     id: id(),
     email: text('email').notNull(),
     name: text('name').notNull().default(''),
-    /** Null for accounts that only sign in with GitHub. */
+    /** Null for accounts that only sign in with GitHub or Google. */
     passwordHash: text('password_hash'),
     githubId: text('github_id'),
+    googleId: text('google_id'),
+    /**
+     * When the user proved they control `email`: a confirmation link, a password reset link, or a
+     * provider that reports the address as verified. Gates linking a provider to this account.
+     */
+    emailVerifiedAt: ts('email_verified_at'),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('users_email_idx').on(sql`lower(${t.email})`), uniqueIndex('users_github_idx').on(t.githubId)],
+  (t) => [
+    uniqueIndex('users_email_idx').on(sql`lower(${t.email})`),
+    uniqueIndex('users_github_idx').on(t.githubId),
+    uniqueIndex('users_google_idx').on(t.googleId),
+  ],
 )
+
+/** One-time links that confirm a user's email address. Only a hash of the token is stored. */
+export const emailVerifications = pgTable('email_verifications', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: ts('expires_at').notNull(),
+  usedAt: ts('used_at'),
+  createdAt: createdAt(),
+})
 
 /** Browser login sessions. The cookie holds a random token; only its SHA-256 is stored. */
 export const authSessions = pgTable(

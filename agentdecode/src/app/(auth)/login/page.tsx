@@ -1,13 +1,13 @@
 import Link from 'next/link'
 import { env } from '@/lib/env'
-import { AuthForm, GitHubButton } from '../auth-form'
-import { AUTH_ERRORS } from '../errors'
+import { AuthForm, ProviderButtons } from '../auth-form'
+import { AUTH_ERRORS, AUTH_NOTICES } from '../errors'
 import { redirectIfSignedIn } from '../guard'
 
 export const metadata = { title: 'Log in' }
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; invite?: string; error?: string }> }) {
-  const { next, invite, error } = await searchParams
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; invite?: string; error?: string; notice?: string }> }) {
+  const { next, invite, error, notice } = await searchParams
   await redirectIfSignedIn(next)
   return (
     <>
@@ -16,12 +16,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         New here?{' '}
         <Link className="link" href={`/signup${invite ? `?invite=${invite}` : ''}`}>Create an account</Link>
       </p>
+      {notice && AUTH_NOTICES[notice] && (
+        <p role="status" className="mb-5 rounded-md border border-ok/40 bg-ok/5 px-3 py-2.5 text-[14px] text-ok font-semibold">{AUTH_NOTICES[notice]}</p>
+      )}
       {error && AUTH_ERRORS[error] && (
         <p role="alert" className="mb-5 rounded-md border border-danger/40 bg-danger/5 px-3 py-2.5 text-[14px] text-danger font-semibold">
           {AUTH_ERRORS[error]}
         </p>
       )}
-      {env.github.enabled && !invite && <GitHubButton next={next} label="Log in with GitHub" />}
+      {!invite && <ProviderButtons github={env.github.enabled} google={env.google.enabled} next={next} verb="Log in" />}
       <AuthForm mode="login" next={next} invite={invite} />
     </>
   )

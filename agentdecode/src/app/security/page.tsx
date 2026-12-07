@@ -54,7 +54,9 @@ export default function SecurityPage() {
 
           <h2 id="accounts">Accounts and sign-in</h2>
           <ul>
-            <li><strong>Passwords</strong> are hashed with scrypt and a random salt per password, and compared in constant time (<a href={src('src/lib/crypto.ts')}>crypto.ts</a>). They must be at least 10 characters, and very common passwords are refused. Sign-in with GitHub is available when the server has it configured.</li>
+            <li><strong>Passwords</strong> are hashed with scrypt and a random salt per password, and compared in constant time (<a href={src('src/lib/crypto.ts')}>crypto.ts</a>). They must be at least 10 characters, and very common passwords are refused. Sign-in with Google and GitHub is available when the server has them configured (<a href={src('src/lib/oauth.ts')}>oauth.ts</a>).</li>
+            <li><strong>Google and GitHub sign-in</strong> use the OAuth authorization code flow with a random <code>state</code> in an <code>HttpOnly</code> cookie, plus PKCE for Google. Only addresses the provider marks as verified are accepted. Linking to an existing account whose email was never confirmed removes that account&apos;s password and signs out its sessions, which stops someone from registering your address before you do.</li>
+            <li><strong>Email confirmation</strong> links are single-use, expire after 24 hours and are stored as hashes (<a href={src('src/lib/email-verification.ts')}>email-verification.ts</a>).</li>
             <li><strong>Sessions.</strong> Signing in creates a random token. The browser keeps it in an <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie (<code>Secure</code> over HTTPS), and the database stores only its SHA-256 hash, so a copy of the database can&apos;t be used to sign in. Sessions last 30 days.</li>
             <li><strong>Signing out</strong> deletes the session on the server, not just the cookie. Your account page lists every signed-in device and can sign out all the others. Changing your password signs out every other session.</li>
             <li><strong>Guessing.</strong> Sign-in allows 10 attempts per 15 minutes per address and email; sign-up and password reset are limited too. A wrong email and a wrong password get the same message.</li>
@@ -103,7 +105,7 @@ export default function SecurityPage() {
           <h2 id="gaps">What we don&apos;t have yet</h2>
           <ul>
             <li>No SOC 2 or other third-party audit.</li>
-            <li>No single sign-on (SAML) and no two-factor authentication yet. If you need them now, sign in with GitHub, which enforces your GitHub account&apos;s two-factor settings.</li>
+            <li>No single sign-on (SAML) and no two-factor authentication yet. If you need them now, sign in with Google or GitHub, which apply your two-factor settings there.</li>
             <li>No encryption of individual fields beyond what your Postgres provider does at rest.</li>
             <li>Rate limits are kept in each server&apos;s memory, so with several servers each one counts separately.</li>
           </ul>

@@ -10,6 +10,7 @@ import { clientIp, createSession, destroySession } from '@/lib/auth'
 import { hashPassword, randomToken, sha256, verifyPassword } from '@/lib/crypto'
 import { env } from '@/lib/env'
 import { sendEmail } from '@/lib/notify'
+import { sendVerification } from '@/lib/email-verification'
 import { passwordSchema as password } from '@/lib/password'
 import { limiter } from '@/lib/rate-limit'
 
@@ -55,6 +56,8 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
 
   const passwordHash = await hashPassword(pw)
   const user = await provisionAccount(db, { email: mail, name, passwordHash })
+  // Ask them to confirm the address. Not required to use the app; it protects the account (see lib/oauth.ts).
+  if (env.email.resendKey) await sendVerification(db, user).catch(() => undefined)
 
   const invite = form.get('invite')
   if (typeof invite === 'string' && invite) await acceptInviteToken(user.id, mail, invite)
@@ -115,7 +118,8 @@ export async function resetPassword(_prev: FormState, form: FormData): Promise<F
   if (!reset) return { error: 'This reset link is invalid or has expired. Request a new one.' }
   const passwordHash = await hashPassword(parsed.data)
   await db.transaction(async (tx) => {
-    await tx.update(users).set({ passwordHash }).where(eq(users.id, reset.userId))
+    // Opening the reset link proves they control the address.
+    await tx.update(users).set({ passwordHash, emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` }).where(eq(users.id, reset.userId))
     await tx.update(passwordResets).set({ usedAt: new Date() }).where(eq(passwordResets.tokenHash, reset.tokenHash))
     // Sign out every existing session for this account.
     await tx.delete(authSessions).where(eq(authSessions.userId, reset.userId))

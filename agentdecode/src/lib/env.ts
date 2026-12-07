@@ -53,6 +53,17 @@ export const env = {
       return !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET)
     },
   },
+  google: {
+    get clientId() {
+      return process.env.GOOGLE_CLIENT_ID ?? ''
+    },
+    get clientSecret() {
+      return process.env.GOOGLE_CLIENT_SECRET ?? ''
+    },
+    get enabled() {
+      return !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+    },
+  },
   email: {
     get resendKey() {
       return process.env.RESEND_API_KEY ?? ''

@@ -236,7 +236,8 @@ docker compose up -d        # app on :3000, Postgres 17 alongside`} />
             <li><code>APP_URL</code>: the public URL, used in emails, alerts and snippets.</li>
             <li><code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code> (+ optional <code>OPENAI_BASE_URL</code> for Groq, OpenRouter, Ollama…) and <code>AI_MODEL</code>: turn on AI diagnosis and the LLM judge.</li>
             <li><code>RESEND_API_KEY</code>, <code>EMAIL_FROM</code>: email for alerts, invites and password resets.</li>
-            <li><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code>: turn on &ldquo;Continue with GitHub&rdquo;. Create an OAuth app on GitHub with the callback URL <code>{url}/api/auth/github/callback</code>.</li>
+            <li><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>: turn on &ldquo;Log in with Google&rdquo;. Create an OAuth client (type: web application) in Google Cloud with the redirect URI <code>{url}/api/auth/google/callback</code>. Free.</li>
+            <li><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code>: turn on &ldquo;Log in with GitHub&rdquo;. Create an OAuth app on GitHub with the callback URL <code>{url}/api/auth/github/callback</code>. Free.</li>
             <li><code>DISABLE_SIGNUPS=true</code>: only invited users can join.</li>
             <li><code>CRON_SECRET</code>: protects <code>/api/cron/worker</code>, which serverless hosts call to process background jobs.</li>
           </ul>
@@ -249,7 +250,8 @@ docker compose up -d        # app on :3000, Postgres 17 alongside`} />
 
           <h2 id="accounts">Accounts and sign-in</h2>
           <ul>
-            <li>Sign in with email and password (at least 10 characters; common passwords are refused) or with GitHub when it&rsquo;s configured. A GitHub sign-in with the same verified email joins the existing account.</li>
+            <li>Sign in with email and password (at least 10 characters; common passwords are refused), or with Google or GitHub when they&rsquo;re configured. A Google or GitHub sign-in with the same verified email joins the existing account. If that account&rsquo;s email was never confirmed, its password is removed and its sessions are signed out first, so nobody can claim an address by signing up with it before its owner does.</li>
+            <li>New accounts get a link to confirm their email (when email is configured). Opening a password reset link also confirms it. You can connect or disconnect Google and GitHub on the account page.</li>
             <li>Sessions last 30 days and are stored server-side, so signing out ends them everywhere they&rsquo;re used. Account settings lists your signed-in devices and can sign them out.</li>
             <li>Sign-in attempts are limited to 10 per 15 minutes for each email and network address. After that, one more attempt is allowed every 90 seconds.</li>
             <li>Without email configured, an admin can create a password reset link from the server: <code>npm run reset-link -- someone@example.com</code></li>
