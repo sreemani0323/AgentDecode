@@ -33,7 +33,7 @@ export interface Finding {
   spanId: string
 }
 
-export const DEFAULTS: Required<Omit<ProjectSettings, 'autoEval'>> = {
+export const DEFAULTS: Required<Pick<ProjectSettings, 'loopThreshold' | 'costThresholdUsd' | 'slowLlmMs' | 'maxSpans'>> = {
   loopThreshold: 3,
   costThresholdUsd: 1,
   slowLlmMs: 30_000,

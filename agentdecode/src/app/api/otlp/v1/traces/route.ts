@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { apiError, authenticate, ingest, parseJsonBody, readBody } from '@/lib/ingest/http'
+import { apiError, authenticate, ingest, limitResponse, parseJsonBody, readBody } from '@/lib/ingest/http'
 import { parseOtlp } from '@/lib/ingest/otlp'
 import { decodeOtlpProtobuf } from '@/lib/ingest/otlp-proto'
 
@@ -34,7 +34,9 @@ export async function POST(req: Request) {
   const parsed = parseOtlp(payload)
   if (!parsed.ok) return apiError(400, parsed.error)
   try {
-    await ingest(auth.projectId, parsed.batch)
+    const { admission, traces } = await ingest(auth, parsed.batch)
+    const limited = limitResponse(admission, traces)
+    if (limited) return limited
   } catch {
     return apiError(503, 'Could not store spans. Retry with backoff.', { 'Retry-After': '5' })
   }

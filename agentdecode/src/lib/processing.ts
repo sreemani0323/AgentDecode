@@ -8,6 +8,7 @@ import { env } from './env'
 import { enqueue, type Handler, type JobType } from './jobs'
 import { log } from './log'
 import { sendEmail, sendWebhook } from './notify'
+import { reconcileRollups, recomputeRollups, truncHour } from './rollups'
 
 type AlertRuleRow = typeof alertRules.$inferSelect
 
@@ -82,6 +83,9 @@ export async function analyzeTrace(db: DB, tracePk: string) {
     for (const n of newIssues) {
       await enqueue(tx, 'issue_alert', { issueId: n.id, regression: n.regression }, { dedupeKey: `issue_alert:${n.id}` })
     }
+    // Keep the dashboard's hourly totals in step with this run (debounced per project-hour).
+    const hour = truncHour(trace.startedAt).toISOString()
+    await enqueue(tx, 'rollup', { projectId: trace.projectId, hour }, { dedupeKey: `rollup:${trace.projectId}:${hour}`, delayMs: 2_000, maxDelayMs: 20_000 })
     if (project.settings.autoEval && aiEnabled() && trace.status !== 'running' && !judge) {
       await enqueue(tx, 'eval_trace', { tracePk }, { dedupeKey: `eval:${tracePk}`, delayMs: 5_000, maxAttempts: 3 })
     }
@@ -269,6 +273,13 @@ export async function purgeRetention(db: DB) {
   await db.execute(sql`delete from auth_sessions where expires_at < now()`)
   await db.execute(sql`delete from password_resets where expires_at < now()`)
   await db.execute(sql`delete from jobs where attempts >= max_attempts and created_at < now() - interval '7 days'`)
+  // Rollups follow the runs they summarize out of retention, then any stale or missing hours are rebuilt.
+  await db.execute(sql`
+    delete from trace_rollups r using projects p
+    where r.project_id = p.id and r.hour < now() - make_interval(days => p.retention_days) - interval '1 hour'`)
+  await db.execute(sql`delete from project_usage where day < current_date - 400`)
+  const rebuilt = await reconcileRollups(db)
+  if (rebuilt) log.info('rollups.reconciled', { hours: rebuilt })
 }
 
 export const handlers: Record<JobType, Handler> = {
@@ -277,4 +288,5 @@ export const handlers: Record<JobType, Handler> = {
   check_alerts: (db, p) => checkAlerts(db, String(p.projectId)),
   issue_alert: (db, p) => issueAlert(db, String(p.issueId), Boolean(p.regression)),
   purge_retention: (db) => purgeRetention(db),
+  rollup: (db, p) => recomputeRollups(db, String(p.projectId), [new Date(String(p.hour))]),
 }

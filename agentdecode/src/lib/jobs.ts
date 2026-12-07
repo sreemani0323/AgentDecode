@@ -3,7 +3,7 @@ import type { DB } from '@/db'
 import { jobs } from '@/db/schema'
 import { log } from './log'
 
-export type JobType = 'analyze_trace' | 'eval_trace' | 'check_alerts' | 'issue_alert' | 'purge_retention'
+export type JobType = 'analyze_trace' | 'eval_trace' | 'check_alerts' | 'issue_alert' | 'purge_retention' | 'rollup'
 
 type Executor = Pick<DB, 'insert' | 'execute'>
 

@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import Link from 'next/link'
 import type { IssueStatus } from '@/db/schema'
 import { Sparkline } from '@/components/charts'
-import { Empty, IssueTypeTag, PageHeader } from '@/components/ui'
+import { Empty, ExportLinks, IssueTypeTag, PageHeader } from '@/components/ui'
 import { requireProject } from '@/lib/auth'
 import { fmtRelative } from '@/lib/format'
 import { listIssues } from '@/lib/queries'
@@ -24,7 +24,11 @@ export default async function IssuesPage({ params, searchParams }: { params: Pro
 
   return (
     <>
-      <PageHeader title="Issues" description="Problems AgentDecode found in your runs, grouped so the same cause appears once however many runs it hit. Resolve an issue when you ship a fix: it reopens by itself if it happens again." />
+      <PageHeader
+        title="Issues"
+        description="Problems AgentDecode found in your runs, grouped so the same cause appears once however many runs it hit. Resolve an issue when you ship a fix: it reopens by itself if it happens again."
+        actions={<ExportLinks base={`/api/app/projects/${projectId}/export?type=issues&status=${s ?? 'open'}`} label="issues" />}
+      />
       <nav aria-label="Issue status" className="flex gap-1 border-b border-line mb-4">
         {TABS.map((t) => (
           <Link key={t.id} href={`?status=${t.id}`} aria-current={t.id === status ? 'page' : undefined} className={clsx('px-1 mr-5 h-10 flex items-center gap-1.5 text-[14px] -mb-px border-b-2', t.id === status ? 'border-ink font-semibold' : 'border-transparent text-muted hover:text-ink')}>

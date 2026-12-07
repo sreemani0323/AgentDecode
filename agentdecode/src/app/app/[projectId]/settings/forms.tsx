@@ -4,7 +4,7 @@ import { useActionState } from 'react'
 import { FormMessage, Submit, useToastOnSuccess } from '@/components/client'
 import { deleteProject, updateProject, type ActionState } from '../../actions'
 
-type Values = { name: string; retentionDays: number; autoEval: boolean; loopThreshold: number; costThresholdUsd: number; slowLlmSec: number; maxSpans: number }
+type Values = { name: string; retentionDays: number; autoEval: boolean; loopThreshold: number; costThresholdUsd: number; slowLlmSec: number; maxSpans: number; dailyRunLimit: number; samplePercent: number }
 
 export function ProjectSettingsForm({ projectId, values, canEdit, aiReady }: { projectId: string; values: Values; canEdit: boolean; aiReady: boolean }) {
   const [state, action] = useActionState<ActionState, FormData>(updateProject, undefined)
@@ -32,6 +32,10 @@ export function ProjectSettingsForm({ projectId, values, canEdit, aiReady }: { p
           {num('slowLlmSec', 'Slow call (seconds)', 'Flag a single model call that takes longer than this.', { min: 1, max: 600 })}
           {num('costThresholdUsd', 'Expensive run (US dollars)', 'Flag a run that costs more than this in total.', { min: 0.001, max: 1000, step: 'any' })}
           {num('maxSpans', 'Runaway run (steps)', 'Flag a run with more steps than this.', { min: 10, max: 100000 })}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 border-t border-line pt-5">
+          {num('dailyRunLimit', 'Daily run limit', 'New runs accepted per day (UTC). Over the limit, uploads get “429, retry after midnight UTC” and the SDKs drop them quietly.', { min: 1, max: 1000000 })}
+          {num('samplePercent', 'Keep this % of runs', 'Lower it to store a sample of busy traffic. Runs with an error are always kept.', { min: 1, max: 100 })}
         </div>
         <label className="flex items-start gap-2.5">
           <input type="checkbox" name="autoEval" defaultChecked={values.autoEval} className="mt-1" />

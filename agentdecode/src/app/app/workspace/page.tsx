@@ -1,5 +1,6 @@
 import { ActionButton } from '@/components/client'
 import { PageHeader } from '@/components/ui'
+import { describeAudit, listAudit } from '@/lib/audit'
 import { requireUser } from '@/lib/auth'
 import { fmtRelative } from '@/lib/format'
 import { listUserWorkspaces, workspaceMembers } from '@/lib/queries'
@@ -14,7 +15,9 @@ const ROLE_TEXT = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const
 export default async function TeamPage() {
   const me = await requireUser()
   const workspaces = await listUserWorkspaces(me.id)
-  const details = await Promise.all(workspaces.map(async (w) => ({ ...w, ...(await workspaceMembers(w.id)) })))
+  const details = await Promise.all(
+    workspaces.map(async (w) => ({ ...w, ...(await workspaceMembers(w.id)), activity: w.role === 'member' ? [] : await listAudit(w.id, 30) })),
+  )
 
   return (
     <Shell>
@@ -26,7 +29,7 @@ export default async function TeamPage() {
             <section key={w.id} className="panel" aria-label={w.name}>
               <div className="p-5 border-b border-line">
                 {admin ? <RenameForm workspaceId={w.id} name={w.name} /> : <h2 className="text-[17px] font-bold">{w.name}</h2>}
-                <p className="text-[13px] text-muted mt-1.5">You are {w.role === 'admin' ? 'an admin' : `a ${w.role}`} here.</p>
+                <p className="text-[13px] text-muted mt-1.5">You are {w.role === 'member' ? 'a member' : `an ${w.role}`} here.</p>
               </div>
               <ul className="divide-y divide-line" aria-label="People">
                 {w.members.map((m) => (
@@ -65,6 +68,27 @@ export default async function TeamPage() {
               {admin && (
                 <div className="p-5 border-t border-line">
                   <InviteForm workspaceId={w.id} />
+                </div>
+              )}
+              {admin && (
+                <div className="border-t border-line">
+                  <h3 className="px-5 pt-4 text-[15px] font-bold">Activity</h3>
+                  <p className="px-5 text-[13px] text-muted mt-0.5">Who changed keys, people, settings and alerts here. Only owners and admins see this.</p>
+                  {w.activity.length === 0 ? (
+                    <p className="px-5 py-4 text-[14px] text-muted">Nothing yet. Changes from now on are listed here.</p>
+                  ) : (
+                    <ol className="mt-2 divide-y divide-line" aria-label="Activity">
+                      {w.activity.map((e) => (
+                        <li key={e.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-2.5 text-[14px]">
+                          <span className="min-w-0 flex-1">
+                            <span className="font-semibold">{e.actorName ?? 'Someone'}</span> {describeAudit(e.action, e.target, e.details)}
+                            {e.projectName && !e.action.startsWith('project.') && <span className="text-muted"> in {e.projectName}</span>}
+                          </span>
+                          <time className="text-[13px] text-muted tabular-nums" dateTime={e.createdAt.toISOString()} title={e.createdAt.toISOString()}>{fmtRelative(e.createdAt)}</time>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                 </div>
               )}
             </section>

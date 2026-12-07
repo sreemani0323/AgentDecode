@@ -436,7 +436,7 @@ class AgentDecode:
         with urllib.request.urlopen(req, timeout=self.timeout) as res:  # noqa: S310 - URL is configured by the user
             res.read()
 
-    def _send(self, batch: Dict[str, Any]) -> None:
+    def _send(self, batch: Dict[str, Any]) -> None:  # noqa: C901
         for attempt in range(4):
             try:
                 self._post("/api/v1/traces", batch)
@@ -448,6 +448,11 @@ class AgentDecode:
                     return
                 retry_after = err.headers.get("Retry-After") if err.headers else None
                 delay = float(retry_after) if retry_after and retry_after.isdigit() else 0.25 * 2 ** attempt
+                if delay > _MAX_RETRY_WAIT_SEC:
+                    # The project's daily run limit is used up: drop rather than block until midnight UTC.
+                    detail = err.read()[:300].decode(errors="replace")
+                    log.warning("agentdecode: traces dropped (HTTP %s): %s", err.code, detail)
+                    return
             except Exception as err:
                 if attempt == 3:
                     log.warning("agentdecode: could not send traces: %s", err)
@@ -455,6 +460,9 @@ class AgentDecode:
                 delay = 0.25 * 2 ** attempt
             time.sleep(delay)
         log.warning("agentdecode: gave up sending %d spans", len(batch["spans"]))
+
+
+_MAX_RETRY_WAIT_SEC = 30  # longer Retry-After means the daily run limit is reached
 
 
 def _openai_result(span: Span, res: Any) -> None:

@@ -111,6 +111,13 @@ export function CreateKeyForm({ projectId }: { projectId: string }) {
           <label className="label" htmlFor="key-name">Key name</label>
           <input className="input" id="key-name" name="name" placeholder="For example: production" maxLength={60} />
         </div>
+        <div>
+          <label className="label" htmlFor="key-scope">It can</label>
+          <select className="input" id="key-scope" name="scope" defaultValue="ingest">
+            <option value="ingest">Send runs (for your agent)</option>
+            <option value="read">Read runs and issues (for scripts)</option>
+          </select>
+        </div>
         <Submit className="btn-secondary h-10" pendingText="Creating…">Create API key</Submit>
       </form>
       {state?.secret ? <NewKey secret={state.secret} /> : <FormMessage state={state} />}

@@ -6,7 +6,8 @@ import { requireProject } from '@/lib/auth'
 import { DEFAULTS } from '@/lib/detectors'
 import { env } from '@/lib/env'
 import { fmtRelative } from '@/lib/format'
-import { listKeys } from '@/lib/queries'
+import { defaultDailyRunLimit } from '@/lib/ingest/admit'
+import { listKeys, usageDays } from '@/lib/queries'
 import { openExampleProject, revokeApiKey } from '../../actions'
 import { DeleteProjectForm, ProjectSettingsForm } from './forms'
 
@@ -19,7 +20,9 @@ export const metadata = { title: 'Setup and settings' }
 export default async function SettingsPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params
   const { project, role } = await requireProject(projectId)
-  const keys = await listKeys(projectId)
+  const [keys, usage] = await Promise.all([listKeys(projectId), usageDays(projectId, 14)])
+  const limit = project.settings.dailyRunLimit ?? defaultDailyRunLimit()
+  const today = usage[usage.length - 1]
   const canAdmin = role !== 'member'
   const live = keys.filter((k) => !k.revokedAt)
 
@@ -30,16 +33,17 @@ export default async function SettingsPage({ params }: { params: Promise<{ proje
         <section className="panel p-5" aria-labelledby="keys-h">
           <h2 id="keys-h" className="text-[17px] font-bold">API keys</h2>
           <p className="text-muted mt-1 mb-4 max-w-measure">
-            A key lets your agent send runs to this project and nothing else: it can&rsquo;t read data or reach other projects. We store only a hash, so a key is shown once when you create it. Revoked keys stop working within 30 seconds.
+            Each key belongs to this project and does one job. An <strong className="text-ink">upload key</strong> lets your agent send runs but can&rsquo;t read anything. A <strong className="text-ink">read key</strong> lets your scripts read runs, issues and releases through the <a className="link" href="/docs#read-api">read API</a> but can&rsquo;t send. We store only a hash, so a key is shown once when you create it. Revoked keys stop working within 30 seconds.
           </p>
           {keys.length > 0 && (
             <div className="overflow-x-auto mb-5 rounded-md border border-line">
               <table className="table-base">
-                <thead><tr><th>Name</th><th>Starts with</th><th>Last used</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Name</th><th>Can</th><th>Starts with</th><th>Last used</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {keys.map((k) => (
                     <tr key={k.id} className={k.revokedAt ? 'text-muted' : undefined}>
                       <td className="font-semibold">{k.name}</td>
+                      <td className="text-[13px]">{k.scope === 'read' ? 'Read' : 'Upload'}</td>
                       <td className="font-mono text-[13px]">{k.prefix}</td>
                       <td className="text-[13px]">{k.revokedAt ? `Revoked ${fmtRelative(k.revokedAt)}` : k.lastUsedAt ? fmtRelative(k.lastUsedAt) : 'Not used yet'}</td>
                       <td className="text-right">
@@ -92,8 +96,19 @@ export default async function SettingsPage({ params }: { params: Promise<{ proje
               costThresholdUsd: project.settings.costThresholdUsd ?? DEFAULTS.costThresholdUsd,
               slowLlmSec: (project.settings.slowLlmMs ?? DEFAULTS.slowLlmMs) / 1000,
               maxSpans: project.settings.maxSpans ?? DEFAULTS.maxSpans,
+              dailyRunLimit: limit,
+              samplePercent: Math.round((project.settings.sampleRate ?? 1) * 100),
             }}
           />
+        </section>
+
+        <section className="panel p-5" aria-labelledby="usage-h">
+          <h2 id="usage-h" className="text-[17px] font-bold">Usage</h2>
+          <p className="text-muted mt-1 mb-4 max-w-measure">
+            Today (UTC) this project accepted <strong className="text-ink tabular-nums">{(today?.runs ?? 0).toLocaleString('en-US')}</strong> of its <span className="tabular-nums">{limit.toLocaleString('en-US')}</span> new runs.
+            {(today?.limited ?? 0) > 0 && <> <strong className="text-signal">{today!.limited.toLocaleString('en-US')} were refused</strong> because the limit was reached.</>}
+          </p>
+          <UsageBars days={usage} limit={limit} />
         </section>
 
         {!project.isExample && (
@@ -115,5 +130,38 @@ export default async function SettingsPage({ params }: { params: Promise<{ proje
         )}
       </div>
     </>
+  )
+}
+
+type UsageDay = { day: string; runs: number; spans: number; limited: number; sampledOut: number }
+
+/** Days with uploads in the last 14, newest first, against the limit. Refused runs are the only part in the problem color. */
+function UsageBars({ days: all, limit }: { days: UsageDay[]; limit: number }) {
+  const days = all.filter((d) => d.runs || d.limited || d.sampledOut || d.spans).reverse()
+  if (days.length === 0) return <p className="text-[14px] text-muted">No uploads in the last 14 days.</p>
+  const max = Math.max(limit, ...days.map((d) => d.runs + d.limited), 1)
+  return (
+    <div className="overflow-x-auto rounded-md border border-line">
+      <table className="table-base">
+        <thead><tr><th>Day (UTC)</th><th className="w-1/2">New runs</th><th className="text-right">Accepted</th><th className="text-right">Refused</th><th className="text-right hidden sm:table-cell">Sampled out</th><th className="text-right hidden sm:table-cell">Steps</th></tr></thead>
+        <tbody>
+          {days.map((d) => (
+            <tr key={d.day}>
+              <td className="text-[13px] tabular-nums">{d.day.slice(5)}</td>
+              <td>
+                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-sunk" aria-hidden>
+                  <div className="bg-ink/40" style={{ width: `${(d.runs / max) * 100}%` }} />
+                  <div className="bg-signal" style={{ width: `${(d.limited / max) * 100}%` }} />
+                </div>
+              </td>
+              <td className="text-right tabular-nums">{d.runs.toLocaleString('en-US')}</td>
+              <td className={`text-right tabular-nums ${d.limited ? 'text-signal font-semibold' : 'text-muted'}`}>{d.limited.toLocaleString('en-US')}</td>
+              <td className="text-right tabular-nums text-muted hidden sm:table-cell">{d.sampledOut.toLocaleString('en-US')}</td>
+              <td className="text-right tabular-nums text-muted hidden sm:table-cell">{d.spans.toLocaleString('en-US')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }

@@ -5,12 +5,15 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { getDb } from '@/db'
-import { alertRules, apiKeys, invites, issues, memberships, projects, workspaces, type AlertMetric, type IssueStatus, type ProjectSettings, type Role } from '@/db/schema'
+import { alertRules, apiKeys, invites, issues, memberships, projects, users, workspaces, type AlertMetric, type IssueStatus, type KeyScope, type ProjectSettings, type Role } from '@/db/schema'
 import { aiEnabled } from '@/lib/ai'
+import { audit } from '@/lib/audit'
 import { requireProject, requireUser, requireWorkspaceRole } from '@/lib/auth'
 import { generateApiKey, randomToken, sha256 } from '@/lib/crypto'
 import { loadDemoData } from '@/lib/demo'
 import { env } from '@/lib/env'
+import { DEFAULTS } from '@/lib/detectors'
+import { defaultDailyRunLimit, MAX_DAILY_RUN_LIMIT } from '@/lib/ingest/admit'
 import { invalidateKeyCache } from '@/lib/ingest/http'
 import { isSafeWebhookUrl, sendEmail, sendWebhook } from '@/lib/notify'
 import { diagnoseIssue } from '@/lib/processing'
@@ -24,6 +27,14 @@ function fail(err: unknown): ActionState {
 
 const uuid = z.string().uuid()
 
+const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]))
+
+async function userLabel(userId: string) {
+  const db = await getDb()
+  const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { name: true, email: true } })
+  return u ? u.name || u.email : 'a former member'
+}
+
 // ─── Projects ────────────────────────────────────────────────────────────────
 
 export async function createProject(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -31,10 +42,11 @@ export async function createProject(_prev: ActionState, form: FormData): Promise
   if (!parsed.success) return { error: parsed.error.issues[0].message }
   let id: string
   try {
-    await requireWorkspaceRole(parsed.data.workspaceId, ['owner', 'admin', 'member'])
+    const { user } = await requireWorkspaceRole(parsed.data.workspaceId, ['owner', 'admin', 'member'])
     const db = await getDb()
     const [p] = await db.insert(projects).values({ workspaceId: parsed.data.workspaceId, name: parsed.data.name }).returning({ id: projects.id })
     id = p.id
+    await audit({ workspaceId: parsed.data.workspaceId, projectId: id, actorId: user.id, action: 'project.created', target: parsed.data.name })
   } catch (err) {
     return fail(err)
   }
@@ -43,7 +55,7 @@ export async function createProject(_prev: ActionState, form: FormData): Promise
 
 export async function updateProject(_prev: ActionState, form: FormData): Promise<ActionState> {
   const projectId = String(form.get('projectId'))
-  const { role, project } = await requireProject(projectId)
+  const { role, project, user } = await requireProject(projectId)
   if (role === 'member') return { error: 'Only workspace admins can change project settings.' }
   const num = (k: string, min: number, max: number) => {
     const v = form.get(k)
@@ -61,9 +73,20 @@ export async function updateProject(_prev: ActionState, form: FormData): Promise
       costThresholdUsd: num('costThresholdUsd', 0.001, 1000),
       slowLlmMs: num('slowLlmSec', 1, 600) !== undefined ? num('slowLlmSec', 1, 600)! * 1000 : undefined,
       maxSpans: num('maxSpans', 10, 100_000),
+      dailyRunLimit: num('dailyRunLimit', 1, MAX_DAILY_RUN_LIMIT),
+      sampleRate: num('samplePercent', 1, 100) !== undefined ? num('samplePercent', 1, 100)! / 100 : undefined,
     }
+    if (settings.dailyRunLimit) settings.dailyRunLimit = Math.round(settings.dailyRunLimit)
+    if (settings.sampleRate === 1) delete settings.sampleRate
     const db = await getDb()
     await db.update(projects).set({ name, retentionDays: Math.round(retentionDays), settings }).where(eq(projects.id, projectId))
+    invalidateKeyCache()
+    // Compare what is in effect, so saving an untouched form (defaults written out) records nothing.
+    const effective = (s: ProjectSettings) => ({ autoEval: !!s.autoEval, ...DEFAULTS, dailyRunLimit: defaultDailyRunLimit(), sampleRate: 1, ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) })
+    const before: Record<string, unknown> = { name: project.name, retentionDays: project.retentionDays, ...effective(project.settings) }
+    const after: Record<string, unknown> = { name, retentionDays: Math.round(retentionDays), ...effective(settings) }
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => (before[k] ?? null) !== (after[k] ?? null))
+    if (changed.length) await audit({ workspaceId: project.workspaceId, projectId, actorId: user.id, action: 'project.updated', target: name, details: { changed, before: pick(before, changed), after: pick(after, changed) } })
   } catch (err) {
     return err instanceof z.ZodError ? { error: err.issues[0].message } : fail(err)
   }
@@ -73,12 +96,13 @@ export async function updateProject(_prev: ActionState, form: FormData): Promise
 
 export async function deleteProject(_prev: ActionState, form: FormData): Promise<ActionState> {
   const projectId = String(form.get('projectId'))
-  const { role, project } = await requireProject(projectId)
+  const { role, project, user } = await requireProject(projectId)
   if (role === 'member') return { error: 'Only workspace admins can delete projects.' }
   if (String(form.get('confirm') ?? '').trim() !== project.name) return { error: `Type "${project.name}" to confirm.` }
   const db = await getDb()
   await db.delete(projects).where(eq(projects.id, projectId))
   invalidateKeyCache()
+  await audit({ workspaceId: project.workspaceId, actorId: user.id, action: 'project.deleted', target: project.name })
   redirect('/app')
 }
 
@@ -116,20 +140,23 @@ export async function deleteExampleProject(projectId: string): Promise<ActionSta
 
 export async function createApiKey(_prev: ActionState, form: FormData): Promise<ActionState> {
   const projectId = String(form.get('projectId'))
-  const { user } = await requireProject(projectId)
+  const { user, project } = await requireProject(projectId)
   const name = z.string().trim().max(60).parse(form.get('name') ?? '') || 'Default'
+  const scope: KeyScope = form.get('scope') === 'read' ? 'read' : 'ingest'
   const { key, prefix, hash } = generateApiKey()
   const db = await getDb()
-  await db.insert(apiKeys).values({ projectId, name, prefix, keyHash: hash, createdBy: user.id })
+  await db.insert(apiKeys).values({ projectId, name, prefix, keyHash: hash, scope, createdBy: user.id })
+  await audit({ workspaceId: project.workspaceId, projectId, actorId: user.id, action: 'key.created', target: name, details: { scope, prefix } })
   revalidatePath(`/app/${projectId}`, 'layout')
   return { ok: 'Key created. Copy it now: it will not be shown again.', secret: key }
 }
 
 export async function revokeApiKey(projectId: string, keyId: string): Promise<ActionState> {
-  await requireProject(projectId)
+  const { user, project } = await requireProject(projectId)
   const db = await getDb()
-  await db.update(apiKeys).set({ revokedAt: new Date() }).where(and(eq(apiKeys.id, keyId), eq(apiKeys.projectId, projectId)))
+  const [k] = await db.update(apiKeys).set({ revokedAt: new Date() }).where(and(eq(apiKeys.id, keyId), eq(apiKeys.projectId, projectId), isNull(apiKeys.revokedAt))).returning({ name: apiKeys.name, prefix: apiKeys.prefix })
   invalidateKeyCache()
+  if (k) await audit({ workspaceId: project.workspaceId, projectId, actorId: user.id, action: 'key.revoked', target: k.name, details: { prefix: k.prefix } })
   revalidatePath(`/app/${projectId}/settings`)
   return { ok: 'Key revoked.' }
 }
@@ -137,10 +164,11 @@ export async function revokeApiKey(projectId: string, keyId: string): Promise<Ac
 // ─── Issues ──────────────────────────────────────────────────────────────────
 
 export async function setIssueStatus(projectId: string, issueId: string, status: IssueStatus): Promise<ActionState> {
-  await requireProject(projectId)
+  const { user, project } = await requireProject(projectId)
   if (!['open', 'resolved', 'ignored'].includes(status)) return { error: 'Unknown status' }
   const db = await getDb()
-  await db.update(issues).set({ status }).where(and(eq(issues.id, issueId), eq(issues.projectId, projectId)))
+  const [i] = await db.update(issues).set({ status }).where(and(eq(issues.id, issueId), eq(issues.projectId, projectId))).returning({ title: issues.title })
+  if (i) await audit({ workspaceId: project.workspaceId, projectId, actorId: user.id, action: status === 'resolved' ? 'issue.resolved' : status === 'ignored' ? 'issue.ignored' : 'issue.reopened', target: i.title, details: { issueId } })
   revalidatePath(`/app/${projectId}/issues`, 'layout')
   return { ok: status === 'resolved' ? 'Issue resolved. It reopens if it happens again.' : status === 'ignored' ? 'Issue ignored.' : 'Issue reopened.' }
 }
@@ -168,7 +196,7 @@ const METRICS: AlertMetric[] = ['error_rate', 'p95_latency_ms', 'cost_usd', 'new
 
 export async function createAlert(_prev: ActionState, form: FormData): Promise<ActionState> {
   const projectId = String(form.get('projectId'))
-  await requireProject(projectId)
+  const { user, project } = await requireProject(projectId)
   const parsed = z
     .object({
       name: z.string().trim().min(1, 'Name the alert').max(80),
@@ -186,22 +214,25 @@ export async function createAlert(_prev: ActionState, form: FormData): Promise<A
   const threshold = a.metric === 'p95_latency_ms' ? a.threshold * 1000 : a.threshold // form takes seconds
   const db = await getDb()
   await db.insert(alertRules).values({ projectId, name: a.name, metric: a.metric, threshold, windowMinutes: a.windowMinutes, channel: a.channel, target: a.target })
+  await audit({ workspaceId: project.workspaceId, projectId, actorId: user.id, action: 'alert.created', target: a.name, details: { metric: a.metric, channel: a.channel } })
   revalidatePath(`/app/${projectId}/alerts`)
   return { ok: 'Alert created.' }
 }
 
 export async function toggleAlert(projectId: string, ruleId: string, enabled: boolean): Promise<ActionState> {
-  await requireProject(projectId)
+  const { user, project } = await requireProject(projectId)
   const db = await getDb()
-  await db.update(alertRules).set({ enabled }).where(and(eq(alertRules.id, ruleId), eq(alertRules.projectId, projectId)))
+  const [r] = await db.update(alertRules).set({ enabled }).where(and(eq(alertRules.id, ruleId), eq(alertRules.projectId, projectId))).returning({ name: alertRules.name })
+  if (r) await audit({ workspaceId: project.workspaceId, projectId, actorId: user.id, action: enabled ? 'alert.enabled' : 'alert.paused', target: r.name })
   revalidatePath(`/app/${projectId}/alerts`)
   return { ok: enabled ? 'Alert on.' : 'Alert paused.' }
 }
 
 export async function deleteAlert(projectId: string, ruleId: string): Promise<ActionState> {
-  await requireProject(projectId)
+  const { user, project } = await requireProject(projectId)
   const db = await getDb()
-  await db.delete(alertRules).where(and(eq(alertRules.id, ruleId), eq(alertRules.projectId, projectId)))
+  const [r] = await db.delete(alertRules).where(and(eq(alertRules.id, ruleId), eq(alertRules.projectId, projectId))).returning({ name: alertRules.name })
+  if (r) await audit({ workspaceId: project.workspaceId, projectId, actorId: user.id, action: 'alert.deleted', target: r.name })
   revalidatePath(`/app/${projectId}/alerts`)
   return { ok: 'Alert deleted.' }
 }
@@ -224,10 +255,11 @@ export async function testAlert(projectId: string, ruleId: string): Promise<Acti
 export async function renameWorkspace(_prev: ActionState, form: FormData): Promise<ActionState> {
   const workspaceId = String(form.get('workspaceId'))
   try {
-    await requireWorkspaceRole(workspaceId, ['owner', 'admin'])
+    const { user } = await requireWorkspaceRole(workspaceId, ['owner', 'admin'])
     const name = z.string().trim().min(1, 'Name the workspace').max(80).parse(form.get('name'))
     const db = await getDb()
     await db.update(workspaces).set({ name }).where(eq(workspaces.id, workspaceId))
+    await audit({ workspaceId, actorId: user.id, action: 'workspace.renamed', target: name })
   } catch (err) {
     return err instanceof z.ZodError ? { error: err.issues[0].message } : fail(err)
   }
@@ -251,6 +283,7 @@ export async function inviteMember(_prev: ActionState, form: FormData): Promise<
   const ws = await db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) })
   const token = randomToken(40)
   await db.insert(invites).values({ workspaceId, email: parsed.data.email, role: parsed.data.role as Role, tokenHash: sha256(token), invitedBy: user.id, expiresAt: new Date(Date.now() + 7 * 86_400_000) })
+  await audit({ workspaceId, actorId: user.id, action: 'member.invited', target: parsed.data.email, details: { role: parsed.data.role } })
   const link = `${env.appUrl}/invite/${token}`
   const sent = await sendEmail(parsed.data.email, `${user.name || user.email} invited you to ${ws?.name} on AgentDecode`, `Join ${ws?.name} on AgentDecode to debug your AI agents together.\n\nAccept the invite (valid 7 days):\n${link}`)
   revalidatePath('/app/workspace')
@@ -258,9 +291,10 @@ export async function inviteMember(_prev: ActionState, form: FormData): Promise<
 }
 
 export async function revokeInvite(workspaceId: string, inviteId: string): Promise<ActionState> {
-  await requireWorkspaceRole(workspaceId, ['owner', 'admin'])
+  const { user } = await requireWorkspaceRole(workspaceId, ['owner', 'admin'])
   const db = await getDb()
-  await db.delete(invites).where(and(eq(invites.id, inviteId), eq(invites.workspaceId, workspaceId)))
+  const [inv] = await db.delete(invites).where(and(eq(invites.id, inviteId), eq(invites.workspaceId, workspaceId))).returning({ email: invites.email })
+  if (inv) await audit({ workspaceId, actorId: user.id, action: 'invite.revoked', target: inv.email })
   revalidatePath('/app/workspace')
   return { ok: 'Invite revoked.' }
 }
@@ -278,6 +312,7 @@ export async function removeMember(workspaceId: string, userId: string): Promise
       if (owners.length === 0) return { error: 'A workspace needs at least one owner. Make someone else an owner first.' }
     }
     await db.delete(memberships).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+    await audit({ workspaceId, actorId: me.id, action: userId === me.id ? 'member.left' : 'member.removed', target: await userLabel(userId) })
   } catch (err) {
     return fail(err)
   }
@@ -299,6 +334,7 @@ export async function changeRole(workspaceId: string, userId: string, role: Role
       if (others.length === 0) return { error: 'A workspace needs at least one owner.' }
     }
     await db.update(memberships).set({ role }).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+    await audit({ workspaceId, actorId: (await requireUser()).id, action: 'member.role_changed', target: await userLabel(userId), details: { role, from: target.role } })
   } catch (err) {
     return fail(err)
   }
@@ -316,5 +352,6 @@ export async function acceptInvite(token: string): Promise<ActionState> {
     await tx.insert(memberships).values({ workspaceId: invite.workspaceId, userId: user.id, role: invite.role }).onConflictDoNothing()
     await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, invite.id))
   })
+  await audit({ workspaceId: invite.workspaceId, actorId: user.id, action: 'invite.accepted', target: user.email, details: { role: invite.role } })
   redirect('/app')
 }

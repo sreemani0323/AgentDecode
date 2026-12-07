@@ -72,6 +72,17 @@ export function IssueTypeTag({ type }: { type: IssueType }) {
   )
 }
 
+/** Download links for a list. Plain links: the browser saves the file, no script needed. */
+export function ExportLinks({ base, label }: { base: string; label: string }) {
+  return (
+    <div className="flex items-center gap-1 text-[13px]" aria-label={`Download ${label}`} role="group">
+      <span className="text-muted mr-1">Download</span>
+      <a className="btn btn-ghost btn-sm" href={`${base}&format=csv`} download>CSV</a>
+      <a className="btn btn-ghost btn-sm" href={`${base}&format=json`} download>JSON</a>
+    </div>
+  )
+}
+
 export function PageHeader({ title, description, actions }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 mb-6">

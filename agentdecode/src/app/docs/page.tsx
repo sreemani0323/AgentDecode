@@ -15,11 +15,14 @@ const TOC = [
   ['typescript', 'TypeScript SDK'],
   ['opentelemetry', 'OpenTelemetry'],
   ['rest-api', 'REST API'],
+  ['read-api', 'Read API'],
+  ['limits', 'Limits and sampling'],
   ['concepts', 'Traces, spans and issues'],
   ['releases', 'Releases'],
   ['health', 'The health line'],
   ['detectors', 'What gets flagged'],
   ['data', 'Your data'],
+  ['architecture', 'How it is built'],
   ['alerts', 'Alerts'],
   ['self-hosting', 'Self-hosting'],
   ['accounts', 'Accounts and sign-in'],
@@ -189,10 +192,39 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
   "release": "1.4.2"                   // optional: applies to every trace in this request
 }`}
           />
-          <p>Responds <code>202</code> with <code>{'{"accepted": {"traces": 1, "spans": 1}}'}</code>. On <code>429</code> or <code>503</code>, retry after the <code>Retry-After</code> header.</p>
+          <p>Responds <code>202</code> with <code>{'{"accepted": {"traces": 1, "spans": 1}}'}</code>, plus <code>dropped</code> counts when the daily limit or sampling left runs out (see <a href="#limits">Limits and sampling</a>). On <code>429</code> or <code>503</code>, retry after the <code>Retry-After</code> header. A <code>Retry-After</code> of hours means the daily limit is used up: the SDKs drop the batch rather than wait.</p>
           <h3>POST /api/v1/scores</h3>
           <p>Attach user feedback, test results or your own evals to a run. Sending the same name again replaces the value.</p>
           <CodeBlock lang="json" code={`{ "trace_id": "run-8f2c", "name": "thumbs_up", "value": 1, "comment": "solved my problem" }`} />
+
+          <h2 id="read-api">Read API</h2>
+          <p>
+            Read your runs, issues and releases from scripts, notebooks or CI. Create a <strong>read key</strong> under Setup and settings (choose &ldquo;Read runs and issues&rdquo;).
+            Read keys can&rsquo;t send runs and upload keys can&rsquo;t read, so the key inside your agent can never leak your data. Every response is JSON; times are ISO 8601 in UTC.
+          </p>
+          <h3>GET /api/v1/traces</h3>
+          <p>Runs, newest first. Filters: <code>status</code> (<code>ok</code>, <code>error</code>, <code>running</code>, <code>flagged</code>), <code>release</code>, <code>session_id</code>, <code>user_id</code>, <code>tool</code> (with <code>tool_failed=true</code>), <code>model</code>, <code>q</code>, <code>since</code>, <code>until</code>. Up to <code>limit=200</code> per page; pass <code>next_cursor</code> back as <code>cursor</code> for the next page.</p>
+          <CodeBlock lang="shell" code={`curl "${url}/api/v1/traces?status=flagged&since=2026-12-01T00:00:00Z&limit=100" \
+  -H "Authorization: Bearer $AGENTDECODE_READ_KEY"`} />
+          <h3>GET /api/v1/traces/&#123;trace_id&#125;</h3>
+          <p>One run by the trace id your agent sent, with every step, the problems found and its scores.</p>
+          <h3>GET /api/v1/issues</h3>
+          <p>Grouped problems, most recently seen first, with daily counts for the last 14 days. <code>status</code>: <code>open</code> (default), <code>resolved</code>, <code>ignored</code> or <code>all</code>.</p>
+          <h3>GET /api/v1/releases</h3>
+          <p>Releases from the last 90 days, each compared with the one before it. Use it as a deploy check:</p>
+          <CodeBlock lang="shell" code={`# Fail the pipeline when the newest release made the agent worse.
+verdict=$(curl -s "${url}/api/v1/releases" -H "Authorization: Bearer $AGENTDECODE_READ_KEY" | jq -r '.data[0].verdict')
+[ "$verdict" != "worse" ]`} />
+          <h3>Download from the dashboard</h3>
+          <p>The Runs and Issues pages have <strong>Download CSV</strong> and <strong>JSON</strong> links. A download holds what the page shows, filters included, up to 10,000 rows; use the read API for more. Spreadsheet formulas in your data are neutralized in CSV files.</p>
+
+          <h2 id="limits">Limits and sampling</h2>
+          <ul>
+            <li><strong>Daily run limit.</strong> Each project accepts up to 10,000 new runs per UTC day by default (set <code>DAILY_RUN_LIMIT</code> on the server to change the default; admins can change it per project). Over the limit, uploads get <code>429</code> with <code>Retry-After</code> set to midnight UTC. Runs already accepted keep receiving their later steps, so a run is never cut in half.</li>
+            <li><strong>Sampling.</strong> &ldquo;Keep this % of runs&rdquo; stores a share of new runs, decided by a hash of the trace id so every request for one run gets the same answer. Runs that include an error are always kept. When a run&rsquo;s first steps were sampled out and a later step fails, only the steps from the failing request onward are stored.</li>
+            <li><strong>Request rate.</strong> Up to 40 requests a second per project, with bursts of 100.</li>
+            <li>Setup and settings shows each day&rsquo;s accepted, refused and sampled-out runs for the last two weeks.</li>
+          </ul>
 
           <h2 id="concepts">Traces, spans and issues</h2>
           <ul>
@@ -245,6 +277,18 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
           </ul>
           <p>More detail, with links to the code that does each thing, is on the <Link href="/security">security page</Link>.</p>
 
+          <h2 id="architecture">How it is built</h2>
+          <p>The parts that keep AgentDecode correct and fast as traffic grows, for anyone running or reviewing it:</p>
+          <ul>
+            <li><strong>Idempotent ingest.</strong> Runs are keyed by (project, trace id) and steps by (run, span id), and run totals are recomputed from steps rather than added up. Retries, duplicates and out-of-order delivery all end in the same state.</li>
+            <li><strong>Transactional outbox.</strong> The jobs that analyze a run, check alerts and update totals are written in the same database transaction as the run, so a job exists exactly when its data does. Workers claim jobs with <code>FOR UPDATE SKIP LOCKED</code>; bursts for one run are debounced into one job.</li>
+            <li><strong>Admission control.</strong> The daily limit is reserved with a single locked update per project and day, so concurrent servers can&rsquo;t overspend it; sampling is a pure function of the trace id, so it needs no shared state.</li>
+            <li><strong>Hourly rollups.</strong> The overview reads one row per project-hour instead of scanning runs. Rows are rebuilt, never incremented, so repeating a rebuild is harmless; an hourly reconcile repairs any hour that is missing or out of date. Percentiles on the overview are estimated from a duration histogram; the health line and release comparison use exact values.</li>
+            <li><strong>Keyset pagination.</strong> Lists and the read API page by (start time, id), so page 500 is as fast as page 1.</li>
+            <li><strong>Least-privilege keys.</strong> Keys are per project and either upload or read, stored as SHA-256 hashes, and revoked within 30 seconds.</li>
+            <li><strong>Audit log.</strong> Changes to keys, people, project settings, alerts and issue status are recorded with who made them, and shown to owners and admins on the Team page.</li>
+          </ul>
+
           <h2 id="alerts">Alerts</h2>
           <p>Alerts watch failure rate, p95 run time, spend over a window, or new and returning issues. They go to email (via Resend) or to any HTTPS webhook. Slack and Discord incoming webhooks display the message as-is. Each rule waits an hour after firing before it fires again, and rate alerts need at least 5 runs in the window.</p>
 
@@ -264,6 +308,7 @@ docker compose up -d        # app on :3000, Postgres 17 alongside`} />
             <li><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code>: turn on &ldquo;Log in with GitHub&rdquo;. Create an OAuth app on GitHub with the callback URL <code>{url}/api/auth/github/callback</code>. Free.</li>
             <li><code>PASSWORD_LOGIN</code>: email-and-password sign-in. By default it&rsquo;s on only when email is set up or no Google/GitHub sign-in is configured, since passwords can&rsquo;t be reset without email. Set <code>true</code> or <code>false</code> to choose.</li>
             <li><code>DISABLE_SIGNUPS=true</code>: only invited users can join. Invited people can still create an account with Google or GitHub, as long as the provider&rsquo;s verified email matches the invite.</li>
+            <li><code>DAILY_RUN_LIMIT</code>: default new runs per project per UTC day (10,000). Projects can set their own.</li>
             <li><code>CRON_SECRET</code>: protects <code>/api/cron/worker</code>, which serverless hosts call to process background jobs.</li>
           </ul>
           <h3>Serverless (Vercel)</h3>

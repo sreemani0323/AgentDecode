@@ -5,6 +5,7 @@ import type { DB } from '@/db'
 import { writeBatch } from './ingest/write'
 import type { NormalizedSpan } from './ingest/types'
 import { drain } from './jobs'
+import { reconcileRollups } from './rollups'
 import { handlers } from './processing'
 
 /**
@@ -151,4 +152,5 @@ export async function loadDemoData(db: DB, projectId: string, count = 160) {
   // Analyze now rather than waiting for the worker so the issues page is populated immediately.
   await db.execute(sql`update jobs set run_at = now() where type = 'analyze_trace'`)
   await drain(db, handlers, { budgetMs: 60_000, batch: 50 })
+  await reconcileRollups(db, { projectId, days: 31, limit: 5000 })
 }

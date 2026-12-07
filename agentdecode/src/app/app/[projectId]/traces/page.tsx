@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import Link from 'next/link'
-import { Empty, PageHeader, StatusDot } from '@/components/ui'
+import { Empty, ExportLinks, PageHeader, StatusDot } from '@/components/ui'
 import { requireProject } from '@/lib/auth'
 import { fmtCost, fmtDuration, fmtNumber, fmtRelative, preview } from '@/lib/format'
 import { listTraces, type TraceFilters } from '@/lib/queries'
@@ -14,6 +14,14 @@ const STATUSES: { id: TraceFilters['status'] | undefined; label: string }[] = [
   { id: 'ok', label: 'Completed' },
   { id: 'running', label: 'Running' },
 ]
+
+/** The page's filters, passed on so a download holds exactly what is on screen. */
+function exportQuery(sp: SP) {
+  const p = new URLSearchParams()
+  for (const k of ['status', 'q', 'session', 'user', 'issue', 'tool', 'failed', 'model', 'release'] as const) if (sp[k]) p.set(k, sp[k]!)
+  const s = p.toString()
+  return s ? `&${s}` : ''
+}
 
 type SP = { status?: string; q?: string; session?: string; user?: string; issue?: string; tool?: string; failed?: string; model?: string; release?: string; cursor?: string }
 
@@ -55,7 +63,11 @@ export default async function RunsPage({ params, searchParams }: { params: Promi
 
   return (
     <>
-      <PageHeader title="Runs" description="Every run of your agent, newest first. Open one to see each step it took and where it went wrong." />
+      <PageHeader
+        title="Runs"
+        description="Every run of your agent, newest first. Open one to see each step it took and where it went wrong."
+        actions={<ExportLinks base={`/api/app/projects/${projectId}/export?type=runs${exportQuery(sp)}`} label={filtered ? 'these runs' : 'runs'} />}
+      />
 
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <nav aria-label="Filter by outcome" className="flex flex-wrap rounded-md border border-line-strong bg-panel p-0.5">

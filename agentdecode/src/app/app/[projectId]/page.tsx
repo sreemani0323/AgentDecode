@@ -29,7 +29,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const data = await overview(projectId, range)
 
   if (!data.hasData) {
-    const liveKey = (await listKeys(projectId)).find((k) => !k.revokedAt)
+    const liveKey = (await listKeys(projectId)).find((k) => !k.revokedAt && k.scope === 'ingest')
     return (
       <>
         <PageHeader

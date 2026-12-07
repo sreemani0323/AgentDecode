@@ -2,6 +2,7 @@ import 'server-only'
 import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import type { HealthInput } from './health'
+import { histQuantile, HIST_SIZE, mergeHist, readRollups, reconcileRollups, truncHour } from './rollups'
 import type { ReleaseStat } from './releases'
 import { alertEvents, alertRules, apiKeys, invites, issueEvents, issues, memberships, projects, scores, spans, traces, users, workspaces, type IssueStatus, type IssueType, type TraceStatus } from '@/db/schema'
 
@@ -40,33 +41,49 @@ export async function overview(projectId: string, range: Range) {
   const since = new Date(Date.now() - ms)
   const prevSince = new Date(Date.now() - 2 * ms)
 
-  const totals = await db.execute<{ period: string; runs: number; errors: number; cost: number; tokens: number; p50: number | null; p95: number | null; with_issues: number }>(sql`
-    select case when started_at >= ${since.toISOString()}::timestamptz then 'cur' else 'prev' end as period,
-      count(*)::int as runs,
-      count(*) filter (where status = 'error')::int as errors,
-      coalesce(sum(cost_usd), 0)::float8 as cost,
-      coalesce(sum(input_tokens + output_tokens), 0)::float8 as tokens,
-      percentile_cont(0.5) within group (order by duration_ms) as p50,
-      percentile_cont(0.95) within group (order by duration_ms) as p95,
-      count(*) filter (where issue_count > 0)::int as with_issues
-    from traces where project_id = ${projectId} and started_at >= ${prevSince.toISOString()}::timestamptz
-    group by 1`)
-  const cur = totals.rows.find((r) => r.period === 'cur')
-  const prev = totals.rows.find((r) => r.period === 'prev')
+  // Totals and charts come from hourly rollups (see rollups.ts), so this page costs the same
+  // whatever the traffic. A project with runs but no rollups yet (older data) is backfilled once.
+  let rolls = await readRollups(db, projectId, prevSince)
+  if (rolls.length === 0) {
+    const [any] = await db.select({ id: traces.id }).from(traces).where(and(eq(traces.projectId, projectId), gte(traces.startedAt, prevSince))).limit(1)
+    if (any) {
+      await reconcileRollups(db, { projectId, days: 31, limit: 5000 })
+      rolls = await readRollups(db, projectId, prevSince)
+    }
+  }
+  const sum = (rows: typeof rolls) => {
+    const hist = new Array<number>(HIST_SIZE).fill(0)
+    const t = { runs: 0, errors: 0, cost: 0, tokens: 0, with_issues: 0 }
+    for (const r of rows) {
+      t.runs += r.runs
+      t.errors += r.errors
+      t.with_issues += r.errors + r.flagged
+      t.cost += r.costUsd
+      t.tokens += r.tokens
+      mergeHist(hist, r.hist)
+    }
+    return { ...t, p50: histQuantile(hist, 0.5), p95: histQuantile(hist, 0.95) }
+  }
+  const curStart = truncHour(since).getTime()
+  const cur = sum(rolls.filter((r) => r.hour.getTime() >= curStart))
+  const prev = sum(rolls.filter((r) => r.hour.getTime() < curStart))
 
-  const series = await db.execute<{ bucket: string; ok: number; errors: number; flagged: number; cost: number; p95: number | null }>(sql`
-    with buckets as (
-      select generate_series(date_trunc(${bucket}, ${since.toISOString()}::timestamptz), date_trunc(${bucket}, now()), ${`1 ${bucket}`}::interval) as bucket
-    )
-    select b.bucket::text as bucket,
-      count(t.id) filter (where t.status <> 'error' and t.issue_count = 0)::int as ok,
-      count(t.id) filter (where t.status = 'error')::int as errors,
-      count(t.id) filter (where t.status <> 'error' and t.issue_count > 0)::int as flagged,
-      coalesce(sum(t.cost_usd), 0)::float8 as cost,
-      percentile_cont(0.95) within group (order by t.duration_ms) as p95
-    from buckets b
-    left join traces t on t.project_id = ${projectId} and date_trunc(${bucket}, t.started_at) = b.bucket
-    group by b.bucket order by b.bucket`)
+  // Zero-filled buckets (hours, or UTC days), each summing the rollup rows inside it.
+  const step = bucket === 'hour' ? 3_600_000 : 86_400_000
+  const first = bucket === 'hour' ? curStart : Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate())
+  const byBucket = new Map<number, typeof rolls>()
+  for (const r of rolls) {
+    if (r.hour.getTime() < curStart) continue
+    const k = first + Math.floor((r.hour.getTime() - first) / step) * step
+    byBucket.set(k, [...(byBucket.get(k) ?? []), r])
+  }
+  const series = { rows: [] as { bucket: string; ok: number; errors: number; flagged: number; cost: number; p95: number | null }[] }
+  for (let k = first; k <= Date.now(); k += step) {
+    const rows = byBucket.get(k) ?? []
+    const s = sum(rows)
+    const flagged = rows.reduce((a, r) => a + r.flagged, 0)
+    series.rows.push({ bucket: new Date(k).toISOString(), ok: s.runs - s.errors - flagged, errors: s.errors, flagged, cost: s.cost, p95: s.p95 })
+  }
 
   const models = await db.execute<{ model: string; calls: number; failed: number; cost: number; tokens: number; p50: number | null; p95: number | null }>(sql`
     select model, count(*)::int as calls, count(*) filter (where status = 'error')::int as failed,
@@ -247,13 +264,19 @@ export interface TraceFilters {
   model?: string
   /** Runs from this release (app version). */
   release?: string
+  /** Only runs started at or after / before these times. */
+  since?: Date
+  until?: Date
   cursor?: string
+  /** Page size, 1–1000 (default PAGE_SIZE). */
+  limit?: number
 }
 
 export const PAGE_SIZE = 50
 
 export async function listTraces(projectId: string, f: TraceFilters) {
   const db = await getDb()
+  const size = Math.min(Math.max(Math.floor(f.limit ?? PAGE_SIZE), 1), 1000)
   const where: SQL[] = [eq(traces.projectId, projectId)]
   if (f.status === 'flagged') where.push(sql`${traces.issueCount} > 0`)
   else if (f.status) where.push(eq(traces.status, f.status))
@@ -263,6 +286,8 @@ export async function listTraces(projectId: string, f: TraceFilters) {
   if (f.tool)
     where.push(sql`exists (select 1 from spans s where s.trace_pk = ${traces.id} and s.kind = 'tool' and s.name = ${f.tool}${f.toolFailed ? sql` and ${toolFailedSql(sql.raw('s'))}` : sql``})`)
   if (f.release) where.push(eq(traces.release, f.release))
+  if (f.since) where.push(gte(traces.startedAt, f.since))
+  if (f.until) where.push(lt(traces.startedAt, f.until))
   if (f.model) where.push(sql`exists (select 1 from spans s where s.trace_pk = ${traces.id} and s.kind = 'llm' and s.model = ${f.model})`)
   if (f.q) {
     const like = `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
@@ -296,9 +321,9 @@ export async function listTraces(projectId: string, f: TraceFilters) {
     .from(traces)
     .where(and(...where))
     .orderBy(desc(traces.startedAt), desc(traces.id))
-    .limit(PAGE_SIZE + 1)
-  const hasMore = rows.length > PAGE_SIZE
-  const page = rows.slice(0, PAGE_SIZE)
+    .limit(size + 1)
+  const hasMore = rows.length > size
+  const page = rows.slice(0, size)
   const last = page[page.length - 1]
   return { rows: page, nextCursor: hasMore && last ? `${last.startedAt.getTime()}_${last.id}` : null }
 }
@@ -378,10 +403,22 @@ export async function getIssue(projectId: string, issueId: string) {
 
 // ─── Settings ────────────────────────────────────────────────────────────────
 
+/** One row per UTC day for the last `days` days, oldest first, zero-filled. */
+export async function usageDays(projectId: string, days = 14) {
+  const db = await getDb()
+  const res = await db.execute<{ day: string; runs: number; spans: number; limited: number; sampled_out: number }>(sql`
+    select d::date::text as day, coalesce(u.runs, 0)::int as runs, coalesce(u.spans, 0)::int as spans,
+      coalesce(u.limited, 0)::int as limited, coalesce(u.sampled_out, 0)::int as sampled_out
+    from generate_series((now() at time zone 'utc')::date - ${days - 1}::int, (now() at time zone 'utc')::date, interval '1 day') d
+    left join project_usage u on u.project_id = ${projectId} and u.day = d::date
+    order by d`)
+  return res.rows.map((r) => ({ day: r.day, runs: r.runs, spans: r.spans, limited: r.limited, sampledOut: r.sampled_out }))
+}
+
 export async function listKeys(projectId: string) {
   const db = await getDb()
   return db
-    .select({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix, lastUsedAt: apiKeys.lastUsedAt, revokedAt: apiKeys.revokedAt, createdAt: apiKeys.createdAt })
+    .select({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix, scope: apiKeys.scope, lastUsedAt: apiKeys.lastUsedAt, revokedAt: apiKeys.revokedAt, createdAt: apiKeys.createdAt })
     .from(apiKeys)
     .where(eq(apiKeys.projectId, projectId))
     .orderBy(desc(apiKeys.createdAt))

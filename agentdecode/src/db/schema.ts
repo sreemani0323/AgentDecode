@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   bigserial,
   boolean,
+  date,
   doublePrecision,
   index,
   integer,
@@ -138,6 +139,10 @@ export interface ProjectSettings {
   slowLlmMs?: number
   /** Traces with more spans than this are flagged as runaway. */
   maxSpans?: number
+  /** New runs accepted per UTC day; more are refused with 429 until midnight UTC. */
+  dailyRunLimit?: number
+  /** Share of new runs kept, 0–1. Runs with an error are always kept. */
+  sampleRate?: number
 }
 
 export const projects = pgTable(
@@ -157,6 +162,8 @@ export const projects = pgTable(
   (t) => [index('projects_workspace_idx').on(t.workspaceId)],
 )
 
+export type KeyScope = 'ingest' | 'read'
+
 export const apiKeys = pgTable(
   'api_keys',
   {
@@ -167,12 +174,35 @@ export const apiKeys = pgTable(
     name: text('name').notNull(),
     prefix: text('prefix').notNull(),
     keyHash: text('key_hash').notNull(),
+    /** 'ingest' keys can only send runs; 'read' keys can only read them through the REST API. */
+    scope: text('scope').$type<KeyScope>().notNull().default('ingest'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     lastUsedAt: ts('last_used_at'),
     revokedAt: ts('revoked_at'),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('api_keys_hash_idx').on(t.keyHash), index('api_keys_project_idx').on(t.projectId)],
+)
+
+/**
+ * Uploads per project per UTC day, for the daily run limit and the usage panel. Counted when a
+ * batch is admitted, so a write that fails afterwards still counts (errs toward the limit).
+ */
+export const projectUsage = pgTable(
+  'project_usage',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    runs: integer('runs').notNull().default(0),
+    spans: integer('spans').notNull().default(0),
+    /** New runs refused because the daily limit was reached. */
+    limited: integer('limited').notNull().default(0),
+    /** New runs left out by sampling. */
+    sampledOut: integer('sampled_out').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.day] })],
 )
 
 // ─── Telemetry ───────────────────────────────────────────────────────────────
@@ -375,6 +405,52 @@ export const alertEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('alert_events_rule_idx').on(t.ruleId, t.createdAt.desc())],
+)
+
+// ─── Rollups ─────────────────────────────────────────────────────────────────
+
+/**
+ * Per-project, per-hour totals that the dashboard charts read instead of scanning every run.
+ * Recomputed from `traces` (never incremented), so a recompute is always safe to repeat.
+ * `durationHist` counts runs per duration bucket (see ROLLUP_BOUNDS_MS) to estimate percentiles.
+ */
+export const traceRollups = pgTable(
+  'trace_rollups',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    hour: ts('hour').notNull(),
+    runs: integer('runs').notNull().default(0),
+    errors: integer('errors').notNull().default(0),
+    flagged: integer('flagged').notNull().default(0),
+    costUsd: doublePrecision('cost_usd').notNull().default(0),
+    tokens: doublePrecision('tokens').notNull().default(0),
+    durationHist: integer('duration_hist').array().notNull().default(sql`'{}'::int[]`),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.hour] })],
+)
+
+// ─── Audit log ───────────────────────────────────────────────────────────────
+
+/** Who changed what in a workspace: keys, members, project settings, alerts. Append-only. */
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    /** Human-readable name of what was changed, kept even if the thing is deleted later. */
+    target: text('target').notNull().default(''),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index('audit_events_workspace_idx').on(t.workspaceId, t.createdAt.desc())],
 )
 
 // ─── Background jobs ─────────────────────────────────────────────────────────

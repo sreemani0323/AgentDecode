@@ -424,6 +424,11 @@ export class AgentDecode {
           throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`)
         }
         const retryAfter = Number(res.headers.get('retry-after'))
+        // A long wait means the project's daily run limit is used up: drop the batch instead of
+        // holding the app's memory (and shutdown) until midnight UTC.
+        if (Number.isFinite(retryAfter) && retryAfter > MAX_RETRY_WAIT_SEC) {
+          return this.onError(new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`))
+        }
         await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 250 * 2 ** attempt)
       } catch (err) {
         if (err instanceof Error && err.message.startsWith('HTTP 4')) return this.onError(err)
@@ -434,6 +439,9 @@ export class AgentDecode {
     this.onError(new Error('gave up after 4 attempts'))
   }
 }
+
+/** Longest Retry-After the SDK waits for; longer means the daily limit is reached. */
+const MAX_RETRY_WAIT_SEC = 30
 
 /** Used when tracing is off, so instrumented code runs unchanged. */
 const NOOP_SPAN: ActiveSpan = new Proxy({} as ActiveSpan, {

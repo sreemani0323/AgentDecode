@@ -3,10 +3,11 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { after, NextResponse } from 'next/server'
 import { gunzipSync, inflateSync } from 'node:zlib'
 import { getDb } from '@/db'
-import { apiKeys } from '@/db/schema'
+import { apiKeys, projects, type KeyScope } from '@/db/schema'
 import { API_KEY_PREFIX, sha256 } from '../crypto'
 import { log } from '../log'
 import { limiter } from '../rate-limit'
+import { admitBatch, policyFor, type Admission, type AdmissionPolicy } from './admit'
 import { LIMITS, type NormalizedBatch } from './types'
 import { writeBatch } from './write'
 
@@ -14,7 +15,8 @@ export function apiError(status: number, error: string, headers?: Record<string,
   return NextResponse.json({ error }, { status, headers })
 }
 
-type KeyInfo = { projectId: string; keyId: string; cachedAt: number }
+type KeyInfo = { projectId: string; keyId: string; scope: KeyScope; policy: AdmissionPolicy; cachedAt: number }
+export type Authed = { projectId: string; keyId: string; scope: KeyScope; policy: AdmissionPolicy }
 const g = globalThis as unknown as { __adKeyCache?: Map<string, KeyInfo | null>; __adKeyTouched?: Map<string, number> }
 const keyCache = (g.__adKeyCache ??= new Map())
 const keyTouched = (g.__adKeyTouched ??= new Map())
@@ -30,8 +32,11 @@ function extractKey(req: Request): string | null {
   return req.headers.get('x-api-key')?.trim() || null
 }
 
-/** Resolve the project for an API key. Cached briefly; revocation takes effect within 30s. */
-export async function authenticate(req: Request): Promise<{ projectId: string; keyId: string } | Response> {
+/**
+ * Resolve the project for an API key and check it may do `need`. Cached briefly: revocation and
+ * changes to the daily limit or sampling take effect within 30s.
+ */
+export async function authenticate(req: Request, need: KeyScope = 'ingest'): Promise<Authed | Response> {
   const key = extractKey(req)
   if (!key || !key.startsWith(API_KEY_PREFIX)) {
     return apiError(401, 'Missing or malformed API key. Send "Authorization: Bearer adk_…".')
@@ -44,15 +49,20 @@ export async function authenticate(req: Request): Promise<{ projectId: string; k
   let info = keyCache.get(hash)
   if (info === undefined || (info && Date.now() - info.cachedAt > KEY_CACHE_MS) || (info === null && Math.random() < 0.1)) {
     const db = await getDb()
-    const row = await db.query.apiKeys.findFirst({
-      where: and(eq(apiKeys.keyHash, hash), isNull(apiKeys.revokedAt)),
-      columns: { id: true, projectId: true },
-    })
-    info = row ? { projectId: row.projectId, keyId: row.id, cachedAt: Date.now() } : null
+    const [row] = await db
+      .select({ id: apiKeys.id, projectId: apiKeys.projectId, scope: apiKeys.scope, settings: projects.settings })
+      .from(apiKeys)
+      .innerJoin(projects, eq(projects.id, apiKeys.projectId))
+      .where(and(eq(apiKeys.keyHash, hash), isNull(apiKeys.revokedAt)))
+      .limit(1)
+    info = row ? { projectId: row.projectId, keyId: row.id, scope: row.scope, policy: policyFor(row.settings), cachedAt: Date.now() } : null
     keyCache.set(hash, info)
     if (keyCache.size > 5000) keyCache.delete(keyCache.keys().next().value!)
   }
   if (!info) return apiError(401, 'Invalid or revoked API key')
+  if (info.scope !== need) {
+    return apiError(403, need === 'read' ? 'This key can only send runs. Create a read key in Setup and settings to use the read API.' : 'This is a read key. Use an upload key to send runs.')
+  }
 
   const rl = limiter('ingest', 100, 40).take(info.projectId)
   if (!rl.ok) return apiError(429, 'Rate limit exceeded for this project', { 'Retry-After': String(rl.retryAfterSec) })
@@ -66,7 +76,7 @@ export async function authenticate(req: Request): Promise<{ projectId: string; k
       .then((db) => db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, keyId)))
       .catch(() => {})
   }
-  return { projectId: info.projectId, keyId: info.keyId }
+  return { projectId: info.projectId, keyId: info.keyId, scope: info.scope, policy: info.policy }
 }
 
 /** Read the body with a hard size cap (checked while streaming) and gzip/deflate support. */
@@ -106,11 +116,25 @@ export function parseJsonBody(buf: Uint8Array): unknown | Response {
   }
 }
 
-/** Write the batch, then process its follow-up jobs after the response is sent. */
-export async function ingest(projectId: string, batch: NormalizedBatch) {
+export type IngestOutcome = { traces: number; spans: number; admission: Admission }
+
+/** 429 for a request whose new runs were all refused by the daily limit; null otherwise. */
+export function limitResponse(admission: Admission, wrote: number) {
+  if (admission.limited === 0 || wrote > 0) return null
+  return apiError(429, 'Daily run limit reached for this project. New runs are accepted again after midnight UTC; an admin can raise the limit in Setup and settings.', {
+    'Retry-After': String(admission.retryAfterSec ?? 3600),
+  })
+}
+
+/** Admit (daily limit, sampling), write, then process follow-up jobs after the response is sent. */
+export async function ingest(auth: Authed, batch: NormalizedBatch): Promise<IngestOutcome> {
+  const projectId = auth.projectId
   const db = await getDb()
   try {
-    const result = await writeBatch(db, projectId, batch)
+    const admission = await admitBatch(db, projectId, batch, auth.policy)
+    if (admission.limited > 0) log.warn('ingest.limited', { projectId, limited: admission.limited })
+    const written = await writeBatch(db, projectId, admission.batch)
+    const result = { ...written, admission }
     after(async () => {
       try {
         // On serverless there is no background loop: run the jobs this upload caused before the function ends.
