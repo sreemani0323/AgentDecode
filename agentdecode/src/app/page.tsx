@@ -114,6 +114,11 @@ const DETECTORS: { name: string; looks: string; rule: string }[] = [
     rule: 'Any step with error status. An error re-raised by parent steps counts once, at the step where it started. Messages are normalized so ids and numbers don’t split one bug into many.',
   },
   {
+    name: 'Claimed success that didn’t happen',
+    looks: 'A tool fails, and the agent tells the user “Done, your order has been cancelled” anyway.',
+    rule: 'The last call to a tool failed (raised, or returned an error or ok: false), and the final answer claims the task worked without admitting the failure.',
+  },
+  {
     name: 'Loops',
     looks: 'The agent calls the same tool again and again because it can’t understand the result.',
     rule: 'The same tool called with identical input 3 or more times in one run (threshold is adjustable).',

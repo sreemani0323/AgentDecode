@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
+import type { HealthInput } from './health'
 import { alertEvents, alertRules, apiKeys, invites, issueEvents, issues, memberships, projects, scores, spans, traces, users, workspaces, type IssueStatus } from '@/db/schema'
 
 export async function listUserProjects(userId: string) {
@@ -66,12 +67,16 @@ export async function overview(projectId: string, range: Range) {
     left join traces t on t.project_id = ${projectId} and date_trunc(${bucket}, t.started_at) = b.bucket
     group by b.bucket order by b.bucket`)
 
-  const models = await db.execute<{ model: string; calls: number; cost: number; tokens: number; p50: number | null }>(sql`
-    select model, count(*)::int as calls, coalesce(sum(cost_usd), 0)::float8 as cost,
+  const models = await db.execute<{ model: string; calls: number; failed: number; cost: number; tokens: number; p50: number | null; p95: number | null }>(sql`
+    select model, count(*)::int as calls, count(*) filter (where status = 'error')::int as failed,
+      coalesce(sum(cost_usd), 0)::float8 as cost,
       coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0)::float8 as tokens,
-      percentile_cont(0.5) within group (order by duration_ms) as p50
+      percentile_cont(0.5) within group (order by duration_ms) as p50,
+      percentile_cont(0.95) within group (order by duration_ms) as p95
     from spans where project_id = ${projectId} and kind = 'llm' and model is not null and started_at >= ${since.toISOString()}::timestamptz
     group by model order by cost desc, calls desc limit 8`)
+
+  const tools = await toolStats(projectId, since, prevSince)
 
   const topIssues = await db
     .select()
@@ -92,9 +97,122 @@ export async function overview(projectId: string, range: Range) {
     prev: normalizeTotals(prev),
     series: series.rows.map((r) => ({ bucket: r.bucket, ok: r.ok, errors: r.errors, flagged: r.flagged, cost: Number(r.cost), p95: r.p95 == null ? null : Number(r.p95) })),
     bucket,
-    models: models.rows.map((m) => ({ ...m, cost: Number(m.cost), tokens: Number(m.tokens), p50: m.p50 == null ? null : Number(m.p50) })),
+    models: models.rows.map((m) => ({ ...m, cost: Number(m.cost), tokens: Number(m.tokens), p50: m.p50 == null ? null : Number(m.p50), p95: m.p95 == null ? null : Number(m.p95) })),
+    tools,
     topIssues,
     openIssues: openCount?.n ?? 0,
+  }
+}
+
+/**
+ * A tool call that failed: it raised (status error), or it returned a failure without raising,
+ * e.g. {"error": "..."}, {"ok": false}, {"success": false}. Mirrors toolResultFailed() in detectors.ts.
+ */
+const toolFailedSql = (s = sql.raw('spans')) => sql`(
+  ${s}.status = 'error'
+  or (jsonb_typeof(${s}.output) = 'object' and (
+    (${s}.output ? 'error' and ${s}.output->'error' not in ('null'::jsonb, 'false'::jsonb, '""'::jsonb, '{}'::jsonb, '[]'::jsonb))
+    or ${s}.output->'ok' = 'false'::jsonb
+    or ${s}.output->'success' = 'false'::jsonb))
+  or (jsonb_typeof(${s}.output) = 'string' and ${s}.output #>> '{}' ~* '^\\s*(error|failed|failure|exception)\\M'))`
+
+export interface ToolStat {
+  name: string
+  calls: number
+  failed: number
+  runs: number
+  failedRuns: number
+  failRate: number
+  prevFailRate: number | null
+  p50: number | null
+  p95: number | null
+}
+
+/** Per-tool health for a period, worst first: how often each tool is called, fails, and how long it takes. */
+export async function toolStats(projectId: string, since: Date, prevSince: Date, limit = 12): Promise<ToolStat[]> {
+  const db = await getDb()
+  const res = await db.execute<{ name: string; calls: number; failed: number; runs: number; failed_runs: number; prev_calls: number; prev_failed: number; p50: number | null; p95: number | null }>(sql`
+    select name,
+      count(*) filter (where cur)::int as calls,
+      count(*) filter (where cur and failed)::int as failed,
+      count(distinct trace_pk) filter (where cur)::int as runs,
+      count(distinct trace_pk) filter (where cur and failed)::int as failed_runs,
+      count(*) filter (where not cur)::int as prev_calls,
+      count(*) filter (where not cur and failed)::int as prev_failed,
+      percentile_cont(0.5) within group (order by duration_ms) filter (where cur) as p50,
+      percentile_cont(0.95) within group (order by duration_ms) filter (where cur) as p95
+    from (
+      select name, trace_pk, duration_ms, started_at >= ${since.toISOString()}::timestamptz as cur, ${toolFailedSql()} as failed
+      from spans
+      where project_id = ${projectId} and kind = 'tool' and started_at >= ${prevSince.toISOString()}::timestamptz
+    ) t
+    group by name
+    having count(*) filter (where cur) > 0
+    order by count(*) filter (where cur and failed) desc, count(*) filter (where cur) desc
+    limit ${limit}`)
+  return res.rows.map((r) => ({
+    name: r.name,
+    calls: Number(r.calls),
+    failed: Number(r.failed),
+    runs: Number(r.runs),
+    failedRuns: Number(r.failed_runs),
+    failRate: (Number(r.failed) / Number(r.calls)) * 100,
+    prevFailRate: Number(r.prev_calls) >= 5 ? (Number(r.prev_failed) / Number(r.prev_calls)) * 100 : null,
+    p50: r.p50 == null ? null : Number(r.p50),
+    p95: r.p95 == null ? null : Number(r.p95),
+  }))
+}
+
+/** The inputs for the one-line health status (the rules are in lib/health.ts). */
+export async function healthInput(projectId: string): Promise<HealthInput> {
+  const db = await getDb()
+  const now = Date.now()
+  const lastHour = new Date(now - 3_600_000)
+  const dayAgo = new Date(now - 86_400_000)
+  const [h] = (
+    await db.execute<{ runs: number; last_run: string | null }>(sql`
+      select count(*) filter (where started_at >= ${lastHour.toISOString()}::timestamptz)::int as runs, max(started_at)::text as last_run
+      from traces where project_id = ${projectId} and started_at >= ${dayAgo.toISOString()}::timestamptz`)
+  ).rows
+  const window: '1h' | '24h' = Number(h?.runs ?? 0) >= 5 ? '1h' : '24h'
+  const start = window === '1h' ? lastHour : dayAgo
+  const baseStart = new Date(start.getTime() - 7 * 86_400_000)
+
+  const [w] = (
+    await db.execute<{ runs: number; failed: number; problems: number; base_runs: number; base_problems: number; last_run: string | null }>(sql`
+      select
+        count(*) filter (where started_at >= ${start.toISOString()}::timestamptz)::int as runs,
+        count(*) filter (where started_at >= ${start.toISOString()}::timestamptz and status = 'error')::int as failed,
+        count(*) filter (where started_at >= ${start.toISOString()}::timestamptz and (status = 'error' or issue_count > 0))::int as problems,
+        count(*) filter (where started_at < ${start.toISOString()}::timestamptz)::int as base_runs,
+        count(*) filter (where started_at < ${start.toISOString()}::timestamptz and (status = 'error' or issue_count > 0))::int as base_problems,
+        max(started_at)::text as last_run
+      from traces where project_id = ${projectId} and started_at >= ${baseStart.toISOString()}::timestamptz`)
+  ).rows
+  const [tool] = await toolStats(projectId, start, start, 1)
+
+  const top = await db.execute<{ id: string; title: string; runs: number }>(sql`
+    select i.id, i.title, count(distinct e.trace_pk)::int as runs
+    from issue_events e join issues i on i.id = e.issue_id
+    where i.project_id = ${projectId} and i.status = 'open' and e.created_at >= ${start.toISOString()}::timestamptz
+    group by i.id, i.title order by runs desc limit 1`)
+  const [fresh] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(issues)
+    .where(and(eq(issues.projectId, projectId), eq(issues.status, 'open'), gte(issues.firstSeenAt, start)))
+
+  const baseRuns = Number(w?.base_runs ?? 0)
+  const lastRun = h?.last_run ?? w?.last_run ?? null
+  return {
+    window,
+    runs: Number(w?.runs ?? 0),
+    failed: Number(w?.failed ?? 0),
+    withProblems: Number(w?.problems ?? 0),
+    baselineRate: baseRuns >= 20 ? (Number(w?.base_problems ?? 0) / baseRuns) * 100 : null,
+    lastRunAt: lastRun ? new Date(lastRun) : null,
+    worstTool: tool && tool.failed > 0 ? { name: tool.name, calls: tool.calls, failed: tool.failed } : null,
+    topIssue: top.rows[0] ? { id: top.rows[0].id, title: top.rows[0].title, runs: Number(top.rows[0].runs) } : null,
+    newIssues: Number(fresh?.n ?? 0),
   }
 }
 
@@ -121,6 +239,11 @@ export interface TraceFilters {
   session?: string
   user?: string
   issue?: string
+  /** Runs that called this tool; with `toolFailed`, only runs where it failed. */
+  tool?: string
+  toolFailed?: boolean
+  /** Runs that called this model. */
+  model?: string
   cursor?: string
 }
 
@@ -134,6 +257,9 @@ export async function listTraces(projectId: string, f: TraceFilters) {
   if (f.session) where.push(eq(traces.sessionId, f.session))
   if (f.user) where.push(eq(traces.userId, f.user))
   if (f.issue) where.push(inArray(traces.id, db.select({ id: issueEvents.tracePk }).from(issueEvents).where(eq(issueEvents.issueId, f.issue))))
+  if (f.tool)
+    where.push(sql`exists (select 1 from spans s where s.trace_pk = ${traces.id} and s.kind = 'tool' and s.name = ${f.tool}${f.toolFailed ? sql` and ${toolFailedSql(sql.raw('s'))}` : sql``})`)
+  if (f.model) where.push(sql`exists (select 1 from spans s where s.trace_pk = ${traces.id} and s.kind = 'llm' and s.model = ${f.model})`)
   if (f.q) {
     const like = `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
     where.push(or(ilike(traces.name, like), eq(traces.traceId, f.q), eq(traces.sessionId, f.q), eq(traces.userId, f.q))!)

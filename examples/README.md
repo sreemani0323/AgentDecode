@@ -26,7 +26,7 @@ What AgentDecode should show for each:
 | Command | Run outcome | Issue found |
 | --- | --- | --- |
 | *(none)* | Completed | None |
-| `--break loop` | Flagged | Loop: `cancel_order` called with the same input 3 or more times |
+| `--break loop` | Flagged | Loop: `cancel_order` called with the same input 3 or more times. False success: every cancel failed, yet the agent says "Done. Your order has been cancelled." |
 | `--break cutoff` | Flagged | Cut off: the model stopped at its token limit |
 | `--break error` | Failed | Error: `orders-db timed out…` on the `lookup_order` step |
 

@@ -256,7 +256,7 @@ export const spans = pgTable(
   ],
 )
 
-export type IssueType = 'exception' | 'tool_loop' | 'runaway' | 'empty_output' | 'truncated' | 'slow_llm' | 'cost_spike' | 'low_score'
+export type IssueType = 'exception' | 'tool_loop' | 'runaway' | 'empty_output' | 'truncated' | 'slow_llm' | 'cost_spike' | 'low_score' | 'false_success'
 export type IssueStatus = 'open' | 'resolved' | 'ignored'
 
 export interface Diagnosis {

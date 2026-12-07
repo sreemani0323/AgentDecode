@@ -198,9 +198,20 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
             <li><strong>Issue</strong>: a problem found in one or more runs. Findings with the same cause share an issue, so you see one row with a count, not a flood. Resolve an issue and it reopens automatically if it happens again.</li>
           </ul>
 
+          <h2 id="health">The health line</h2>
+          <p>The top of each project&apos;s overview says whether your agent is OK right now. It looks at the last hour, or the last 24 hours if the last hour had fewer than 5 runs:</p>
+          <ul>
+            <li><strong>Failing</strong>: 10% or more of runs failed outright, or 25% or more had any problem.</li>
+            <li><strong>Degraded</strong>: 5% or more had a problem, a new issue appeared, or the problem rate at least doubled compared with the 7 days before.</li>
+            <li><strong>Healthy</strong>: none of the above.</li>
+            <li><strong>Quiet</strong>: no runs in the last 24 hours. If your agent should be busy, it may have stopped sending.</li>
+          </ul>
+          <p>When something is wrong it names the biggest cause: the tool failing most often, or the issue that hit the most runs. The <strong>Tools</strong> table below it lists every tool with its calls, failures and speed; click a number to see those runs.</p>
+
           <h2 id="detectors">What gets flagged</h2>
           <ul>
             <li><strong>Error</strong>: any span with status error. Grouped by step name and message, with ids, numbers, URLs and quoted values ignored.</li>
+            <li><strong>False success</strong>: the last call to a tool failed (it raised, or returned <code>{'{"error": ...}'}</code> or <code>{'{"ok": false}'}</code>), yet the final answer says the task worked (&ldquo;Done&rdquo;, &ldquo;has been cancelled&rdquo;) without admitting the failure.</li>
             <li><strong>Loop</strong>: a tool called 3 or more times with identical input in one run.</li>
             <li><strong>Empty answer</strong>: an LLM call that finished with no content and no tool calls.</li>
             <li><strong>Truncated</strong>: an LLM call with finish reason <code>length</code> or <code>max_tokens</code>.</li>

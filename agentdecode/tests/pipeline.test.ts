@@ -123,3 +123,35 @@ describe('job queue', () => {
     await db.delete(jobs)
   })
 })
+
+describe('dashboard queries', () => {
+  it('counts tool failures, including errors returned without raising, and filters runs by tool', async () => {
+    const { toolStats, healthInput, listTraces } = await import('@/lib/queries')
+    const [ws] = await db.insert(workspaces).values({ name: 'Q' }).returning()
+    const [p] = await db.insert(projects).values({ workspaceId: ws.id, name: 'Q' }).returning()
+    const now = Date.now()
+    const at = (s: number) => new Date(now - 60_000 + s * 1000).toISOString()
+    for (let i = 0; i < 6; i++) {
+      const fail = i < 3
+      await writeBatch(db, p.id, batch({ spans: [
+        { trace_id: `q${i}`, span_id: 'root', name: 'agent', kind: 'agent', start_time: at(0), end_time: at(5), output: fail ? 'Done. Your order has been cancelled.' : 'Your order is on its way.' },
+        { trace_id: `q${i}`, span_id: 'c', parent_span_id: 'root', name: 'cancel_order', kind: 'tool', start_time: at(1), end_time: at(2), output: fail ? { error: 'E_STATE' } : { ok: true } },
+        { trace_id: `q${i}`, span_id: 'l', parent_span_id: 'root', name: 'lookup_order', kind: 'tool', start_time: at(2), end_time: at(3), output: { id: '1' } },
+      ] }))
+    }
+    await runAllJobs()
+
+    const stats = await toolStats(p.id, new Date(now - 3_600_000), new Date(now - 7_200_000))
+    expect(stats[0]).toMatchObject({ name: 'cancel_order', calls: 6, failed: 3, failedRuns: 3, failRate: 50 })
+    expect(stats[1]).toMatchObject({ name: 'lookup_order', calls: 6, failed: 0 })
+
+    const failedRuns = await listTraces(p.id, { tool: 'cancel_order', toolFailed: true })
+    expect(failedRuns.rows).toHaveLength(3)
+    expect((await listTraces(p.id, { tool: 'lookup_order' })).rows).toHaveLength(6)
+
+    const h = await healthInput(p.id)
+    expect(h).toMatchObject({ window: '1h', runs: 6, withProblems: 3, worstTool: { name: 'cancel_order', calls: 6, failed: 3 } })
+    const found = await db.select().from(issues).where(eq(issues.projectId, p.id))
+    expect(found.map((x) => x.type)).toContain('false_success')
+  })
+})

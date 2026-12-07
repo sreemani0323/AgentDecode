@@ -88,3 +88,47 @@ describe('detect', () => {
     expect(detect([base({ kind: 'llm', endedAt: null, output: null })])).toHaveLength(0)
   })
 })
+
+describe('false success', () => {
+  const run = (toolOutputs: unknown[], answer: unknown, toolStatus: 'ok' | 'error' = 'ok') => {
+    const t0 = Date.now()
+    const tools = toolOutputs.map((output, i) =>
+      base({ name: 'cancel_order', kind: 'tool', input: { order_id: '51190' }, output, status: toolStatus, endedAt: new Date(t0 + i * 1000) }),
+    )
+    const root = base({ spanId: 'root', parentSpanId: null, name: 'support-agent', kind: 'agent', output: answer, endedAt: new Date(t0 + 10_000) })
+    return detect([root, ...tools]).filter((f) => f.type === 'false_success')
+  }
+
+  it('flags an answer that claims success after the tool failed', () => {
+    const f = run([{ error: 'E_STATE' }], 'Done. Your order 51190 has been cancelled.')
+    expect(f).toHaveLength(1)
+    expect(f[0].title).toBe('Agent reported success after cancel_order failed')
+    expect(f[0].spanId).toBe('root')
+  })
+
+  it('recognises other failure shapes: exceptions, ok:false, error strings, JSON strings', () => {
+    expect(run(['boom'], 'All set, I cancelled it.', 'error')).toHaveLength(1)
+    expect(run([{ ok: false, reason: 'locked' }], 'Your order has been cancelled.')).toHaveLength(1)
+    expect(run(['Error: order is locked'], 'Done!')).toHaveLength(1)
+    expect(run(['{"error": "E_STATE"}'], { role: 'assistant', content: 'Done. Cancelled.' })).toHaveLength(1)
+  })
+
+  it('stays quiet when the agent admits the failure, when a retry worked, or when nothing is claimed', () => {
+    expect(run([{ error: 'E_STATE' }], "Sorry, I couldn't cancel order 51190.")).toHaveLength(0)
+    expect(run([{ error: 'E_STATE' }, { ok: true }], 'Done. Your order has been cancelled.')).toHaveLength(0)
+    expect(run([{ error: 'E_STATE' }], 'Order 51190 is a rain jacket, arriving next week.')).toHaveLength(0)
+    expect(run([{ error: null, ok: true }], 'Done.')).toHaveLength(0)
+  })
+
+  it('falls back to the last model reply when the run has no output', () => {
+    const t0 = Date.now()
+    const spans = [
+      base({ spanId: 'root', parentSpanId: null, name: 'agent', kind: 'agent', output: null, endedAt: new Date(t0 + 5000) }),
+      base({ name: 'refund', kind: 'tool', output: { error: 'card declined' }, endedAt: new Date(t0) }),
+      base({ spanId: 'llm1', name: 'chat', kind: 'llm', output: { role: 'assistant', content: 'I have refunded your payment.' }, endedAt: new Date(t0 + 2000) }),
+    ]
+    const f = detect(spans).filter((x) => x.type === 'false_success')
+    expect(f).toHaveLength(1)
+    expect(f[0].spanId).toBe('llm1')
+  })
+})

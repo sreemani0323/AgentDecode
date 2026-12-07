@@ -60,6 +60,7 @@ export const ISSUE_LABEL: Record<IssueType, string> = {
   slow_llm: 'Slow call',
   cost_spike: 'Expensive run',
   low_score: 'Low quality',
+  false_success: 'False success',
 }
 
 /** What kind of problem this is. Orange because AgentDecode found it (DESIGN.md: color). */

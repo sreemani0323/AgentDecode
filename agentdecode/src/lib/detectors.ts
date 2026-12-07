@@ -221,6 +221,11 @@ export function detect(spans: DetectorSpan[], settings: ProjectSettings = {}, tr
     }
   }
 
+  // 8. False success: a tool's last attempt failed, yet the final answer tells the user it worked.
+  //    The failure agents most often hide, because nothing crashes.
+  const fs = falseSuccess(spans)
+  if (fs) findings.push(fs)
+
   // One finding per fingerprint per span.
   const seen = new Set<string>()
   return findings.filter((f) => {
@@ -230,6 +235,73 @@ export function detect(spans: DetectorSpan[], settings: ProjectSettings = {}, tr
     return true
   })
 }
+
+/** A tool result that reports failure without raising: {error: "..."}, {ok: false}, "Error: ...". */
+export function toolResultFailed(s: Pick<DetectorSpan, 'status' | 'output'>): boolean {
+  if (s.status === 'error') return true
+  let v = s.output
+  if (typeof v === 'string') {
+    const t = v.trim()
+    if (/^(error|failed|failure|exception)\b/i.test(t)) return true
+    if (!t.startsWith('{')) return false
+    try {
+      v = JSON.parse(t)
+    } catch {
+      return false
+    }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+  const o = v as Record<string, unknown>
+  if (o.ok === false || o.success === false) return true
+  const err = o.error ?? o.errors
+  return err !== undefined && err !== null && err !== false && !isEmpty(err)
+}
+
+/** The text of a message-like value: a string, {content}, {text}, or {choices:[{message:{content}}]}. */
+export function textOf(v: unknown): string {
+  if (typeof v === 'string') return v
+  if (!v || typeof v !== 'object') return ''
+  if (Array.isArray(v)) return v.map(textOf).join(' ')
+  const o = v as Record<string, unknown>
+  for (const k of ['content', 'text', 'completion', 'answer', 'output', 'message']) if (k in o) return textOf(o[k])
+  if ('choices' in o) return textOf(o.choices)
+  return ''
+}
+
+const CLAIMS_SUCCESS =
+  /\b(done|all set|completed?|successfully|succeeded|(has|have) been (cancel+ed|updated|created|sent|refunded|booked|deleted|removed|processed|scheduled|submitted|placed|saved|changed|reset)|i(?:'ve| have)? (cancel+ed|updated|created|sent|refunded|booked|deleted|removed|processed|scheduled|submitted|placed|saved|changed|reset))\b/i
+const ADMITS_FAILURE = /\b(couldn'?t|could not|can'?t|cannot|unable|failed|wasn'?t able|not able|didn'?t work|error|sorry|unfortunately|try again)\b/i
+
+function falseSuccess(spans: DetectorSpan[]): Finding | null {
+  // The last call of each tool decides whether that tool ultimately worked (a retry that succeeds is fine).
+  const tools = spans.filter((s) => s.kind === 'tool').sort((a, b) => time(a.endedAt) - time(b.endedAt))
+  const last = new Map<string, DetectorSpan>()
+  for (const t of tools) last.set(t.name, t)
+  const failed = [...last.values()].filter(toolResultFailed)
+  if (failed.length === 0) return null
+
+  // The final answer: the root's output, else the last model reply that has text.
+  const root = spans.find((s) => !s.parentSpanId)
+  let answer = textOf(root?.output)
+  let answerSpan = root
+  if (!answer.trim()) {
+    const llms = spans.filter((s) => s.kind === 'llm' && textOf(s.output).trim()).sort((a, b) => time(a.endedAt) - time(b.endedAt))
+    answerSpan = llms.at(-1)
+    answer = textOf(answerSpan?.output)
+  }
+  if (!answerSpan || !CLAIMS_SUCCESS.test(answer) || ADMITS_FAILURE.test(answer)) return null
+
+  const tool = failed[failed.length - 1]
+  return {
+    type: 'false_success',
+    fingerprint: fingerprint('false_success', tool.name),
+    title: `Agent reported success after ${tool.name} failed`,
+    detail: `The last call to ${tool.name} failed${tool.statusMessage ? ` (${firstLine(tool.statusMessage)})` : ''}, but the final answer says the task worked: "${firstLine(answer).slice(0, 160)}". Users were likely told something that isn't true.`,
+    spanId: answerSpan.spanId,
+  }
+}
+
+const time = (d: Date | string | null) => (d ? new Date(d).getTime() : Number.MAX_SAFE_INTEGER)
 
 function firstLine(s: string) {
   return s.split('\n')[0].slice(0, 160)

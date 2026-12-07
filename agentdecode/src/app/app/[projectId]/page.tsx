@@ -7,7 +7,8 @@ import { IssueTypeTag, PageHeader, Stat } from '@/components/ui'
 import { requireProject } from '@/lib/auth'
 import { env } from '@/lib/env'
 import { fmtCost, fmtDuration, fmtNumber, fmtPct, fmtRelative } from '@/lib/format'
-import { listKeys, overview, RANGES, type Range } from '@/lib/queries'
+import { assessHealth, type Health } from '@/lib/health'
+import { healthInput, listKeys, overview, RANGES, type Range, type ToolStat } from '@/lib/queries'
 import { openExampleProject } from '../actions'
 
 export const metadata = { title: 'Overview' }
@@ -50,6 +51,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
 
   const { cur, prev } = data
   const open = data.openIssues
+  const health = assessHealth(await healthInput(projectId))
   return (
     <>
       <PageHeader
@@ -70,7 +72,9 @@ export default async function OverviewPage({ params, searchParams }: { params: P
         }
       />
 
-      <p className="text-[17px] -mt-3 mb-6 max-w-measure">
+      <HealthLine health={health} projectId={projectId} />
+
+      <p className="text-[15px] text-muted mb-5 max-w-measure">
         {RANGES[range].label}: {plural(cur.runs, 'run')}
         {cur.runs > 0 && (
           <>
@@ -129,6 +133,8 @@ export default async function OverviewPage({ params, searchParams }: { params: P
         </section>
       </div>
 
+      <ToolsPanel tools={data.tools} projectId={projectId} />
+
       <section className="panel p-5 mt-5" aria-labelledby="runs-h">
         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
           <h2 id="runs-h" className="text-[17px] font-bold">Runs over time</h2>
@@ -141,7 +147,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
         <RunsChart data={data.series} unit={data.bucket} />
       </section>
 
-      <div className="grid gap-5 mt-5 lg:grid-cols-3">
+      <div className="grid gap-5 mt-5 lg:grid-cols-2">
         <section className="panel p-5">
           <h2 className="font-bold mb-2">Slowest 5% of runs</h2>
           <LineChart data={data.series} unit={data.bucket} metric="p95" />
@@ -150,29 +156,165 @@ export default async function OverviewPage({ params, searchParams }: { params: P
           <h2 className="font-bold mb-2">Spend</h2>
           <LineChart data={data.series} unit={data.bucket} metric="cost" />
         </section>
-        <section className="panel overflow-x-auto">
-          <h2 className="font-bold px-5 pt-5 pb-1">Models</h2>
-          {data.models.length === 0 ? (
-            <p className="px-5 pb-5 text-muted">No model calls recorded in this period.</p>
-          ) : (
-            <table className="table-base">
-              <thead>
-                <tr><th>Model</th><th className="text-right">Calls</th><th className="text-right">Typical</th><th className="text-right">Spend</th></tr>
-              </thead>
-              <tbody>
-                {data.models.map((m) => (
-                  <tr key={m.model}>
-                    <td className="font-mono text-[13px] truncate max-w-[150px]" title={m.model}>{m.model}</td>
-                    <td className="num text-right">{fmtNumber(m.calls)}</td>
-                    <td className="num text-right" title="Median call time">{fmtDuration(m.p50)}</td>
-                    <td className="num text-right">{fmtCost(m.cost)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
       </div>
+
+      <ModelsPanel models={data.models} projectId={projectId} totalCost={cur.cost} />
     </>
+  )
+}
+
+/*
+ * The health line answers "is my agent OK right now?" before anything else on the page.
+ * Its color follows DESIGN.md: orange only when AgentDecode found a problem, green only for "all good".
+ */
+function HealthLine({ health, projectId }: { health: Health; projectId: string }) {
+  const tone = {
+    failing: { bar: 'border-l-signal', dot: 'bg-signal', word: 'text-signal-ink' },
+    degraded: { bar: 'border-l-signal/60', dot: 'bg-signal/60', word: 'text-signal-ink' },
+    healthy: { bar: 'border-l-ok', dot: 'bg-ok', word: 'text-ok' },
+    quiet: { bar: 'border-l-line-strong', dot: 'bg-faint', word: 'text-muted' },
+  }[health.level]
+  const href =
+    health.link?.kind === 'tool'
+      ? `/app/${projectId}/traces?tool=${encodeURIComponent(health.link.name)}&failed=1`
+      : health.link?.kind === 'issue'
+        ? `/app/${projectId}/issues/${health.link.id}`
+        : null
+  return (
+    <section aria-label="Health right now" className={clsx('panel border-l-[4px] px-5 py-4 mb-4 flex flex-wrap items-center gap-x-5 gap-y-2', tone.bar)}>
+      <div className="flex items-center gap-2.5 shrink-0">
+        <span className={clsx('h-2.5 w-2.5 rounded-full', tone.dot, health.level === 'failing' && 'animate-pulse motion-reduce:animate-none')} aria-hidden="true" />
+        <span className="text-[13px] font-semibold text-muted">Right now</span>
+        <span className={clsx('text-[19px] font-bold', tone.word)}>{health.title}</span>
+      </div>
+      <p className="min-w-0 flex-1 text-[15px]">
+        {health.summary}
+        {health.cause && <> <span className="font-semibold">{health.cause}</span></>}
+      </p>
+      {href && (
+        <Link href={href} className="btn-secondary btn-sm shrink-0">
+          {health.link?.kind === 'tool' ? 'See the failed runs' : 'Open the issue'}
+        </Link>
+      )}
+    </section>
+  )
+}
+
+/** Fail rate as text plus a thin bar, so the eye finds the worst tool without reading every number. */
+function RateBar({ rate }: { rate: number }) {
+  return (
+    <span className="inline-flex items-center gap-2 justify-end w-full">
+      <span className={clsx('num', rate >= 10 ? 'text-signal-ink font-semibold' : rate > 0 ? '' : 'text-muted')}>{fmtPct(rate)}</span>
+      <span className="hidden sm:block h-1.5 w-16 rounded-full bg-sunk overflow-hidden" aria-hidden="true">
+        <span className={clsx('block h-full', rate >= 10 ? 'bg-signal' : 'bg-bar/60')} style={{ width: `${Math.min(100, Math.max(rate > 0 ? 4 : 0, rate))}%` }} />
+      </span>
+    </span>
+  )
+}
+
+function Trend({ cur, prev }: { cur: number; prev: number | null }) {
+  if (prev == null) return <span className="text-muted">New</span>
+  const d = cur - prev
+  if (Math.abs(d) < 1) return <span className="text-muted">Steady</span>
+  return <span className={d > 0 ? 'text-signal-ink font-semibold' : 'text-muted'}>{d > 0 ? 'Up' : 'Down'} {Math.abs(Math.round(d))} pts</span>
+}
+
+function ToolsPanel({ tools, projectId }: { tools: ToolStat[]; projectId: string }) {
+  return (
+    <section className="panel mt-5 overflow-x-auto" aria-labelledby="tools-h">
+      <div className="px-5 pt-5 pb-3">
+        <h2 id="tools-h" className="text-[17px] font-bold">Tools</h2>
+        <p className="text-[13px] text-muted mt-0.5 max-w-measure">
+          Each tool your agent called, the most failures first. A call counts as failed if it raised an error or returned one, like <code className="font-mono">{'{"error": ...}'}</code> or <code className="font-mono">{'{"ok": false}'}</code>.
+        </p>
+      </div>
+      {tools.length === 0 ? (
+        <p className="px-5 pb-5 text-muted">No tool calls recorded in this period. Record tools with <code className="font-mono">@ad.observe(kind=&quot;tool&quot;)</code> to see them here.</p>
+      ) : (
+        <table className="table-base">
+          <thead>
+            <tr>
+              <th>Tool</th>
+              <th className="text-right">Calls</th>
+              <th className="text-right">Failed</th>
+              <th className="text-right">Fail rate</th>
+              <th className="text-right hidden lg:table-cell" title="Change in fail rate from the previous period, in percentage points">Change</th>
+              <th className="text-right" title="Median call time">Typical</th>
+              <th className="text-right hidden xl:table-cell" title="95th percentile call time">Slowest 5%</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tools.map((t) => (
+              <tr key={t.name}>
+                <td className="font-mono text-[13px] max-w-[220px] truncate" title={t.name}>
+                  <Link className="hover:underline" href={`/app/${projectId}/traces?tool=${encodeURIComponent(t.name)}`}>{t.name}</Link>
+                </td>
+                <td className="num text-right">{fmtNumber(t.calls)}</td>
+                <td className="num text-right">
+                  {t.failed > 0 ? (
+                    <Link className="link" href={`/app/${projectId}/traces?tool=${encodeURIComponent(t.name)}&failed=1`} title={`See the ${plural(t.failedRuns, 'run')} where ${t.name} failed`}>
+                      {fmtNumber(t.failed)}
+                    </Link>
+                  ) : (
+                    <span className="text-muted">0</span>
+                  )}
+                </td>
+                <td className="text-right"><RateBar rate={t.failRate} /></td>
+                <td className="text-right text-[13px] num hidden lg:table-cell"><Trend cur={t.failRate} prev={t.prevFailRate} /></td>
+                <td className="num text-right">{fmtDuration(t.p50)}</td>
+                <td className="num text-right hidden xl:table-cell">{fmtDuration(t.p95)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}
+
+type ModelRow = { model: string; calls: number; failed: number; cost: number; tokens: number; p50: number | null; p95: number | null }
+
+function ModelsPanel({ models, projectId, totalCost }: { models: ModelRow[]; projectId: string; totalCost: number }) {
+  return (
+    <section className="panel mt-5 overflow-x-auto" aria-labelledby="models-h">
+      <div className="px-5 pt-5 pb-3">
+        <h2 id="models-h" className="text-[17px] font-bold">Models</h2>
+        <p className="text-[13px] text-muted mt-0.5">Where your spend goes, the most expensive first.</p>
+      </div>
+      {models.length === 0 ? (
+        <p className="px-5 pb-5 text-muted">No model calls recorded in this period.</p>
+      ) : (
+        <table className="table-base">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th className="text-right">Calls</th>
+              <th className="text-right">Errors</th>
+              <th className="text-right" title="Median call time">Typical</th>
+              <th className="text-right hidden xl:table-cell" title="95th percentile call time">Slowest 5%</th>
+              <th className="text-right hidden lg:table-cell">Per call</th>
+              <th className="text-right">Spend</th>
+              <th className="text-right hidden xl:table-cell">Share of spend</th>
+            </tr>
+          </thead>
+          <tbody>
+            {models.map((m) => (
+              <tr key={m.model}>
+                <td className="font-mono text-[13px] max-w-[220px] truncate" title={m.model}>
+                  <Link className="hover:underline" href={`/app/${projectId}/traces?model=${encodeURIComponent(m.model)}`}>{m.model}</Link>
+                </td>
+                <td className="num text-right">{fmtNumber(m.calls)}</td>
+                <td className={clsx('num text-right', m.failed > 0 ? 'text-signal-ink font-semibold' : 'text-muted')}>{fmtNumber(m.failed)}</td>
+                <td className="num text-right">{fmtDuration(m.p50)}</td>
+                <td className="num text-right hidden xl:table-cell">{fmtDuration(m.p95)}</td>
+                <td className="num text-right hidden lg:table-cell">{fmtCost(m.calls ? m.cost / m.calls : 0)}</td>
+                <td className="num text-right">{fmtCost(m.cost)}</td>
+                <td className="num text-right text-muted hidden xl:table-cell">{totalCost > 0 ? fmtPct((m.cost / totalCost) * 100) : '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   )
 }

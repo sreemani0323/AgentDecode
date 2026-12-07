@@ -27,6 +27,11 @@ const PLAYBOOK: Record<string, string[]> = {
   cost_spike: ['Find the step with the most tokens in the trace: usually an oversized context or a loop.', 'Trim retrieved documents and conversation history, or cache repeated prompts.'],
   runaway: ['Add a hard step budget to the agent loop.', 'Look for a cycle between two tools in the trace.'],
   exception: ['Open the most recent run and read the failing step’s input: the cause is usually there.', 'If it is a provider error (429, 5xx), add retries with backoff and a fallback model.'],
+  false_success: [
+    'Open a recent run and compare what the failed tool returned with what the agent told the user.',
+    'Make tool failures unmistakable: raise an exception, or return {"ok": false, "error": "<what went wrong and what to do>"}.',
+    'Tell the agent in its instructions to say plainly when an action failed, and never confirm an action whose tool call failed.',
+  ],
   low_score: ['Read the judge’s reason on recent runs and compare with a high-scoring run of the same kind.'],
 }
 
