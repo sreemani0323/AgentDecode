@@ -1,5 +1,7 @@
 import Link from 'next/link'
 import { getUser } from '@/lib/auth'
+import { getTheme } from '@/lib/theme'
+import { ThemeSwitch } from './theme'
 import { Wordmark } from './ui'
 
 export const GITHUB = 'https://github.com/sreemani0323/AgentDecode'
@@ -33,13 +35,15 @@ export async function SiteHeader() {
   )
 }
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const theme = await getTheme()
   return (
     <footer className="border-t border-line mt-24">
       <div className="mx-auto max-w-6xl px-5 py-10 grid gap-8 sm:grid-cols-[1fr_auto_auto_auto] text-[14px]">
         <div className="max-w-xs">
           <Wordmark />
           <p className="text-muted mt-3">Records what your AI agents do and finds the failures they don&apos;t report. Open source under the MIT license.</p>
+          <ThemeSwitch initial={theme} className="mt-4" />
         </div>
         <FooterCol title="Product" links={[['How it works', '/#how-it-works'], ['Docs', '/docs'], ['Create account', '/signup']]} />
         <FooterCol title="Trust" links={[['Security and data', '/security'], ['Service status', '/api/health'], ['License (MIT)', `${GITHUB}/blob/main/LICENSE`]]} />

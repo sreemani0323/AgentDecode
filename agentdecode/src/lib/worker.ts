@@ -1,6 +1,6 @@
 import 'server-only'
 import { getDb } from '@/db'
-import { drain, enqueue } from './jobs'
+import { drain, enqueue, nextDueIn } from './jobs'
 import { log } from './log'
 import { handlers } from './processing'
 
@@ -8,6 +8,22 @@ import { handlers } from './processing'
 export async function runJobs(budgetMs = 8_000) {
   const db = await getDb()
   return drain(db, handlers, { budgetMs })
+}
+
+/**
+ * Serverless: there is no always-on worker, so after an upload keep this invocation alive until the
+ * follow-up jobs it caused (analysis, then the debounced alert check) have run, up to `budgetMs`.
+ * Without this an agent that sends one run and goes quiet would not be alerted on until the daily cron.
+ */
+export async function runUntilQuiet(budgetMs = 45_000) {
+  const db = await getDb()
+  const deadline = Date.now() + budgetMs
+  while (Date.now() < deadline) {
+    await drain(db, handlers, { budgetMs: deadline - Date.now() })
+    const wait = await nextDueIn(db, deadline - Date.now())
+    if (wait == null) break
+    await new Promise((r) => setTimeout(r, Math.min(wait + 250, Math.max(0, deadline - Date.now()))))
+  }
 }
 
 export async function scheduleMaintenance() {

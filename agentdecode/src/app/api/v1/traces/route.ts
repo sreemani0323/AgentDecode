@@ -3,6 +3,8 @@ import { apiError, authenticate, ingest, parseJsonBody, readBody } from '@/lib/i
 import { parseNativeBatch } from '@/lib/ingest/native'
 
 export const runtime = 'nodejs'
+// Upload follow-up jobs (analysis, alert check) run after the response; see runUntilQuiet.
+export const maxDuration = 60
 export const dynamic = 'force-dynamic'
 
 /** Native ingest endpoint used by the AgentDecode SDKs. See /docs#rest-api. */

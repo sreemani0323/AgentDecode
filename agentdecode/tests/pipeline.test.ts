@@ -7,7 +7,7 @@ const { getDb, closeDb } = await import('@/db')
 const { issues, projects, traces, users, workspaces, spans, jobs, issueEvents } = await import('@/db/schema')
 const { writeBatch } = await import('@/lib/ingest/write')
 const { parseNativeBatch } = await import('@/lib/ingest/native')
-const { drain, enqueue, claim, complete } = await import('@/lib/jobs')
+const { drain, enqueue, claim, complete, nextDueIn } = await import('@/lib/jobs')
 const { handlers } = await import('@/lib/processing')
 
 type DB = Awaited<ReturnType<typeof getDb>>
@@ -110,5 +110,16 @@ describe('job queue', () => {
     const [j] = await db.select().from(jobs)
     expect(j.lastError).toBe('nope')
     expect(await claim(db, 10)).toHaveLength(0)
+  })
+
+  it('reports when the next job is due, so serverless uploads can wait for their alert check', async () => {
+    await db.delete(jobs)
+    expect(await nextDueIn(db, 30_000)).toBeNull()
+    await enqueue(db, 'check_alerts', { projectId }, { dedupeKey: 'due-test', delayMs: 15_000 })
+    const wait = await nextDueIn(db, 30_000)
+    expect(wait).toBeGreaterThan(10_000)
+    expect(wait).toBeLessThanOrEqual(15_000)
+    expect(await nextDueIn(db, 5_000)).toBeNull()
+    await db.delete(jobs)
   })
 })

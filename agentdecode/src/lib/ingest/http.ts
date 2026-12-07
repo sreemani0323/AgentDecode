@@ -113,11 +113,10 @@ export async function ingest(projectId: string, batch: NormalizedBatch) {
     const result = await writeBatch(db, projectId, batch)
     after(async () => {
       try {
-        const { runJobs } = await import('../worker')
-        // On serverless there is no background loop, so give analysis a moment and run it here.
+        // On serverless there is no background loop: run the jobs this upload caused before the function ends.
         if (process.env.VERCEL) {
-          await new Promise((r) => setTimeout(r, 3_500))
-          await runJobs(6_000)
+          const { runUntilQuiet } = await import('../worker')
+          await runUntilQuiet(45_000)
         }
       } catch (err) {
         log.warn('ingest.after_failed', { error: err instanceof Error ? err.message : String(err) })

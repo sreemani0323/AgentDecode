@@ -8,6 +8,9 @@
  *   danger  = destroying the user's things
  *   ok      = connection confirmed, issue resolved (rare on purpose)
  *   focus   = keyboard focus and prose links
+ *
+ * Light is the default. <html data-theme> is set on the server from the ad_theme cookie
+ * (light | dark | system), so the page never flashes the wrong theme.
  */
 :root {
   --bg: 244 245 247;
@@ -27,25 +30,6 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: 18 20 24;
-    --panel: 25 28 33;
-    --sunk: 14 16 19;
-    --ink: 236 237 239;
-    --muted: 162 167 176;
-    --faint: 134 140 150;
-    --line: 42 46 53;
-    --line-strong: 60 65 74;
-    --signal: 255 106 38;
-    --signal-ink: 255 154 102;
-    --danger: 249 112 102;
-    --ok: 76 195 138;
-    --focus: 122 162 255;
-    --bar: 112 119 130;
-    color-scheme: dark;
-  }
-}
 :root[data-theme='dark'] {
   --bg: 18 20 24;
   --panel: 25 28 33;
@@ -62,6 +46,26 @@
   --focus: 122 162 255;
   --bar: 112 119 130;
   color-scheme: dark;
+}
+/* "Match my device": dark tokens only when the OS asks for dark. */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] {
+    --bg: 18 20 24;
+    --panel: 25 28 33;
+    --sunk: 14 16 19;
+    --ink: 236 237 239;
+    --muted: 162 167 176;
+    --faint: 134 140 150;
+    --line: 42 46 53;
+    --line-strong: 60 65 74;
+    --signal: 255 106 38;
+    --signal-ink: 255 154 102;
+    --danger: 249 112 102;
+    --ok: 76 195 138;
+    --focus: 122 162 255;
+    --bar: 112 119 130;
+    color-scheme: dark;
+  }
 }
 
 html {

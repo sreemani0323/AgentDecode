@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { Atkinson_Hyperlegible_Mono, Atkinson_Hyperlegible_Next } from 'next/font/google'
 import { ToastProvider } from '@/components/client'
+import { getTheme } from '@/lib/theme'
 import './globals.css'
 
 // Atkinson Hyperlegible: glyphs people confuse (I l 1, O 0) are drawn differently. Our users read IDs,
@@ -16,16 +17,22 @@ export const metadata: Metadata = {
   openGraph: { title: 'AgentDecode', description: 'Find out why your AI agent failed.', type: 'website' },
 }
 
-export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f4f5f7' },
-    { media: '(prefers-color-scheme: dark)', color: '#121418' },
-  ],
+export async function generateViewport(): Promise<Viewport> {
+  const theme = await getTheme()
+  if (theme === 'dark') return { themeColor: '#121418' }
+  if (theme === 'light') return { themeColor: '#f4f5f7' }
+  return {
+    themeColor: [
+      { media: '(prefers-color-scheme: light)', color: '#f4f5f7' },
+      { media: '(prefers-color-scheme: dark)', color: '#121418' },
+    ],
+  }
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const theme = await getTheme()
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" data-theme={theme} className={`${sans.variable} ${mono.variable}`}>
       <body className="font-sans min-h-dvh">
         <ToastProvider>{children}</ToastProvider>
       </body>

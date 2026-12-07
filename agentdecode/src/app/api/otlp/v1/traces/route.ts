@@ -4,6 +4,8 @@ import { parseOtlp } from '@/lib/ingest/otlp'
 import { decodeOtlpProtobuf } from '@/lib/ingest/otlp-proto'
 
 export const runtime = 'nodejs'
+// Upload follow-up jobs (analysis, alert check) run after the response; see runUntilQuiet.
+export const maxDuration = 60
 export const dynamic = 'force-dynamic'
 
 /**

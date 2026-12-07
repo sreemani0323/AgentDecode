@@ -61,6 +61,17 @@ export async function claim(db: DB, limit: number, lockMs = 60_000): Promise<Cla
   return res.rows.map((r) => ({ id: Number(r.id), type: r.type, payload: r.payload, attempts: r.attempts, maxAttempts: r.max_attempts }))
 }
 
+/** Milliseconds until the next job can run (0 if one is due now), or null if none is due within `horizonMs`. */
+export async function nextDueIn(db: DB, horizonMs: number): Promise<number | null> {
+  const res = await db.execute<{ ms: number | null }>(sql`
+    select (extract(epoch from (min(greatest(run_at, coalesce(locked_until, run_at))) - now())) * 1000)::float8 as ms
+    from jobs
+    where attempts < max_attempts
+      and greatest(run_at, coalesce(locked_until, run_at)) <= now() + make_interval(secs => ${horizonMs / 1000})`)
+  const ms = res.rows[0]?.ms
+  return ms == null ? null : Math.max(0, Number(ms))
+}
+
 export async function complete(db: DB, id: number) {
   // If the job was re-enqueued while running, run it again instead of deleting it.
   const again = await db.execute(sql`

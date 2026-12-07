@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
+import { ThemeSwitch, type Theme } from './theme'
 import { Logo } from './ui'
 
 type P = { id: string; name: string; workspaceName: string; isExample: boolean }
@@ -12,7 +13,7 @@ type P = { id: string; name: string; workspaceName: string; isExample: boolean }
  * Navigation names are what users call things ("Runs"), not internal terms ("traces").
  * The open-issue count is the only orange in the sidebar: it is the one number that asks for attention.
  */
-export function Sidebar({ projectId, projects, user, openIssues, logout }: { projectId?: string; projects: P[]; user: { name: string; email: string }; openIssues?: number; logout: () => Promise<void> }) {
+export function Sidebar({ projectId, projects, user, openIssues, logout, theme }: { projectId?: string; projects: P[]; user: { name: string; email: string }; openIssues?: number; logout: () => Promise<void>; theme: Theme }) {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [pathname])
@@ -62,6 +63,10 @@ export function Sidebar({ projectId, projects, user, openIssues, logout }: { pro
             <span className="block truncate">Account</span>
           </span>
         </Link>
+        <div className="px-2.5 pt-2 flex items-center justify-between gap-2">
+          <span className="text-[13px] text-muted">Theme</span>
+          <ThemeSwitch initial={theme} />
+        </div>
         <div className="px-2.5 pt-2 flex items-center justify-between gap-2">
           <span className="text-[13px] text-muted truncate" title={user.email}>{user.email}</span>
           <form action={logout}>
