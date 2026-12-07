@@ -1,0 +1,258 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * AgentDecode tokens. The reasoning behind every value is in DESIGN.md.
+ *   signal  = "recorder" orange: only for problems AgentDecode found
+ *   danger  = destroying the user's things
+ *   ok      = connection confirmed, issue resolved (rare on purpose)
+ *   focus   = keyboard focus and prose links
+ */
+:root {
+  --bg: 244 245 247;
+  --panel: 255 255 255;
+  --sunk: 236 238 241;
+  --ink: 22 24 29;
+  --muted: 85 91 102;
+  --faint: 102 108 118;
+  --line: 220 223 228;
+  --line-strong: 196 200 207;
+  --signal: 255 95 21;
+  --signal-ink: 178 63 6;
+  --danger: 180 35 24;
+  --ok: 26 122 71;
+  --focus: 31 94 255;
+  --bar: 120 127 138;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: 18 20 24;
+    --panel: 25 28 33;
+    --sunk: 14 16 19;
+    --ink: 236 237 239;
+    --muted: 162 167 176;
+    --faint: 134 140 150;
+    --line: 42 46 53;
+    --line-strong: 60 65 74;
+    --signal: 255 106 38;
+    --signal-ink: 255 154 102;
+    --danger: 249 112 102;
+    --ok: 76 195 138;
+    --focus: 122 162 255;
+    --bar: 112 119 130;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --bg: 18 20 24;
+  --panel: 25 28 33;
+  --sunk: 14 16 19;
+  --ink: 236 237 239;
+  --muted: 162 167 176;
+  --faint: 134 140 150;
+  --line: 42 46 53;
+  --line-strong: 60 65 74;
+  --signal: 255 106 38;
+  --signal-ink: 255 154 102;
+  --danger: 249 112 102;
+  --ok: 76 195 138;
+  --focus: 122 162 255;
+  --bar: 112 119 130;
+  color-scheme: dark;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  background: rgb(var(--bg));
+  color: rgb(var(--ink));
+  -webkit-font-smoothing: antialiased;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--focus));
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+::selection {
+  background: rgb(var(--focus) / 0.22);
+}
+
+@layer components {
+  /* Buttons: one primary per view (ink), secondary (outlined), quiet (text), danger (destroys). */
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 h-9 text-[14px] font-semibold whitespace-nowrap select-none
+      transition-[background-color,border-color,color,transform] duration-100 active:translate-y-px
+      disabled:opacity-55 disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply btn bg-ink text-panel hover:bg-ink/85;
+  }
+  .btn-secondary {
+    @apply btn border border-line-strong bg-panel text-ink hover:bg-sunk hover:border-faint;
+  }
+  .btn-ghost {
+    @apply btn font-medium text-muted hover:text-ink hover:bg-sunk px-2.5;
+  }
+  .btn-danger {
+    @apply btn bg-danger text-panel hover:bg-danger/90;
+  }
+  .btn-danger-quiet {
+    @apply btn font-medium text-danger hover:bg-danger/10 px-2.5;
+  }
+  .btn-sm {
+    @apply h-8 px-2.5 text-[13px];
+  }
+  .btn-lg {
+    @apply h-11 px-5 text-[15px];
+  }
+
+  .input {
+    @apply block w-full rounded-md border border-line-strong bg-panel px-3 h-10 text-[15px] text-ink placeholder:text-faint
+      focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus/20 aria-[invalid=true]:border-danger;
+  }
+  .label {
+    @apply block text-[14px] font-semibold text-ink mb-1.5;
+  }
+  .hint {
+    @apply text-[13px] text-muted mt-1.5;
+  }
+  .panel {
+    @apply rounded-lg border border-line bg-panel;
+  }
+  .link {
+    @apply text-focus underline decoration-focus/40 underline-offset-2 hover:decoration-focus;
+  }
+
+  .table-base {
+    @apply w-full text-[14px];
+  }
+  .table-base th {
+    @apply text-left font-semibold text-muted text-[13px] px-4 py-2.5 border-b border-line whitespace-nowrap;
+  }
+  .table-base td {
+    @apply px-4 py-3 border-b border-line align-middle;
+  }
+  .table-base tr:last-child td {
+    @apply border-b-0;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .prose-doc h2 {
+    @apply text-[25px] leading-tight font-semibold mt-14 mb-3 scroll-mt-20;
+  }
+  .prose-doc h3 {
+    @apply text-[17px] font-semibold mt-8 mb-2 scroll-mt-20;
+  }
+  .prose-doc p,
+  .prose-doc li {
+    @apply text-[16px] leading-7 text-ink/90;
+  }
+  .prose-doc ul {
+    @apply list-disc pl-5 my-3 space-y-1.5;
+  }
+  .prose-doc ol {
+    @apply list-decimal pl-5 my-3 space-y-1.5;
+  }
+  .prose-doc p {
+    @apply my-3;
+  }
+  .prose-doc a {
+    @apply link;
+  }
+  .prose-doc code:not(pre code) {
+    @apply font-mono text-[0.88em] bg-sunk border border-line rounded px-1 py-px;
+  }
+  .prose-doc table {
+    @apply w-full text-[14px] my-4;
+  }
+  .prose-doc th {
+    @apply text-left font-semibold px-3 py-2 border-b border-line-strong;
+  }
+  .prose-doc td {
+    @apply px-3 py-2 border-b border-line align-top;
+  }
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.toast-in {
+  animation: toast-in 160ms ease-out both;
+}
+
+dialog::backdrop {
+  background: rgb(10 12 16 / 0.45);
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+dialog[open] {
+  animation: dialog-in 140ms ease-out;
+}
+
+/* Skeletons for waits over ~1s (DESIGN.md: timing). */
+@keyframes skeleton {
+  50% { opacity: 0.55; }
+}
+.skeleton {
+  @apply rounded bg-sunk;
+  animation: skeleton 1.4s ease-in-out infinite;
+}
+
+/* Loading states fade in after 400ms, so fast pages never flash a skeleton. */
+@keyframes appear-late {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.appear-late {
+  animation: appear-late 200ms ease-out 400ms both;
+}
+
+/* Landing replay: what the agent said, then what the recorder shows. One orchestrated moment. */
+@keyframes rec-row {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rec-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes rec-flag {
+  to { background-color: rgb(var(--signal)); }
+}
+.rec-row {
+  animation: rec-row 260ms ease-out both;
+}
+.rec-bar {
+  transform-origin: left;
+  animation: rec-bar 380ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.rec-bar-flag {
+  transform-origin: left;
+  animation: rec-bar 380ms cubic-bezier(0.2, 0.7, 0.2, 1) both, rec-flag 240ms var(--flag-delay, 2400ms) ease forwards;
+}
+.rec-reveal {
+  animation: rec-row 300ms var(--reveal-delay, 2700ms) ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

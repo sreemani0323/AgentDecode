@@ -1,0 +1,2 @@
+# The SDK from this repository (until 0.2.0 is on PyPI): pip install -e ../../sdks/python
+openai>=1.40

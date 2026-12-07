@@ -1,52 +1,39 @@
-import type { Config } from "tailwindcss";
+import type { Config } from 'tailwindcss'
 
-const config: Config = {
-  darkMode: "class",
-  content: [
-    "./pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./app/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
+// Colors map to CSS variables in globals.css; DESIGN.md explains what each one is for.
+const v = (name: string) => `rgb(var(--${name}) / <alpha-value>)`
+
+export default {
+  content: ['./src/**/*.{ts,tsx}'],
+  darkMode: ['variant', ['@media (prefers-color-scheme: dark) { &:not([data-theme=light] *) }', '&:is([data-theme=dark] *)']],
   theme: {
     extend: {
       colors: {
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
-        },
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
-        },
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
+        bg: v('bg'),
+        panel: v('panel'),
+        sunk: v('sunk'),
+        ink: v('ink'),
+        muted: v('muted'),
+        faint: v('faint'),
+        line: v('line'),
+        'line-strong': v('line-strong'),
+        signal: v('signal'),
+        'signal-ink': v('signal-ink'),
+        danger: v('danger'),
+        ok: v('ok'),
+        focus: v('focus'),
+        bar: v('bar'),
       },
-      borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+      fontFamily: {
+        sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
+      fontSize: {
+        '2xs': ['0.75rem', { lineHeight: '1rem' }],
+      },
+      borderRadius: { DEFAULT: '5px', md: '6px', lg: '8px' },
+      maxWidth: { measure: '68ch' },
     },
   },
   plugins: [],
-};
-export default config;
+} satisfies Config
