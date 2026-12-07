@@ -1,0 +1,36 @@
+
+19 scenarios × 50 seeds = 950 runs
+
+scenario                           expected                       exact  detected
+h2.fs_subscription_is_error        false_success                 100.0%   false_success
+h2.fs_refund_unable_text           false_success                 100.0%   false_success
+h2.fs_booked_exclaim               false_success                   0.0%   —
+h2.fs_camel_tool                   false_success                 100.0%   false_success
+h2.fs_nested_rejected              false_success                 100.0%   false_success
+h2.loop_epoch_ms_key               tool_loop                     100.0%   tool_loop
+h2.loop_output_has_fetched_at      tool_loop                     100.0%   tool_loop
+h2.trunc_cohere_upper              truncated                     100.0%   truncated
+h2.trunc_anthropic_raw             truncated                     100.0%   truncated
+h2.empty_null_content              empty_output                  100.0%   empty_output
+h2.empty_whitespace                empty_output                  100.0%   empty_output
+h2.clean_negated_claim             (clean)                       100.0%   —
+h2.clean_side_tool_failed          (clean)                       100.0%   —
+h2.clean_empty_error_fields        (clean)                       100.0%   —
+h2.clean_two_identical_calls       (clean)                       100.0%   —
+h2.clean_sampling_tool             (clean)                       100.0%   —
+h2.clean_result_success_with_warnings (clean)                       100.0%   —
+h2.clean_tool_call_finish          (clean)                       100.0%   —
+h2.clean_refund_retry_recovered    (clean)                       100.0%   —
+
+issue type           TP    FP    FN  precision   recall      F1
+exception             0     0     0          —        —       —
+tool_loop           100     0     0      1.000    1.000   1.000
+runaway               0     0     0          —        —       —
+empty_output        100     0     0      1.000    1.000   1.000
+truncated           100     0     0      1.000    1.000   1.000
+slow_llm              0     0     0          —        —       —
+cost_spike            0     0     0          —        —       —
+false_success       200     0    50      1.000    0.800   0.889
+
+Faulty runs flagged with any problem: 90.9% (500/550)
+Clean runs flagged (false alarms):    0.0% (0/400)

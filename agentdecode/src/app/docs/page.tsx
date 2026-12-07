@@ -242,7 +242,7 @@ verdict=$(curl -s "${url}/api/v1/releases" -H "Authorization: Bearer $AGENTDECOD
             <li><strong>OpenTelemetry</strong>: set the <code>service.version</code> resource attribute.</li>
             <li><strong>REST API</strong>: send <code>release</code> on the request or on each trace.</li>
           </ul>
-          <p>A change only counts when it is both big enough and unlikely to be chance. Each release needs 20 runs first. Problem and failure rates must move by at least 2 percentage points and pass a two-proportion z-test at 95% confidence. Speed and cost must move by at least 25%. When the newest release is clearly worse or better, the overview says so under the health line.</p>
+          <p>A change only counts when it is both big enough and unlikely to be chance. Each release needs 20 runs first. Problem and failure rates must move by at least 2 percentage points and pass a two-proportion z-test at 95% confidence. Speed and cost are judged once each release has 50 runs: they must move by at least 25% and clear a significance test (the slowest-5% values&apos; confidence intervals don&apos;t overlap; cost passes a Welch test). With nothing changed, this says &ldquo;worse&rdquo; for about 5% of releases or fewer (see <code>VALIDATION.md</code> in the repository). When the newest release is clearly worse or better, the overview says so under the health line.</p>
 
           <h2 id="health">The health line</h2>
           <p>The top of each project&apos;s overview says whether your agent is OK right now. It looks at the last hour, or the last 24 hours if the last hour had fewer than 5 runs:</p>
@@ -252,15 +252,16 @@ verdict=$(curl -s "${url}/api/v1/releases" -H "Authorization: Bearer $AGENTDECOD
             <li><strong>Healthy</strong>: none of the above.</li>
             <li><strong>Quiet</strong>: no runs in the last 24 hours. If your agent should be busy, it may have stopped sending.</li>
           </ul>
+          <p>A few unlucky runs don&apos;t count: 1 problem in 12 runs is &ldquo;8%&rdquo;, but routine for most agents. A rate only crosses a line when AgentDecode is 95% sure it&apos;s above it, or when it&apos;s far above your agent&apos;s normal rate (double, 2+ points higher, and less than a 1% chance at the normal rate). A steady, healthy agent shows Degraded in about 1% of hours or fewer.</p>
           <p>When something is wrong it names the biggest cause: the tool failing most often, or the issue that hit the most runs. The <strong>Tools</strong> table below it lists every tool with its calls, failures and speed; click a number to see those runs.</p>
 
           <h2 id="detectors">What gets flagged</h2>
           <ul>
             <li><strong>Error</strong>: any span with status error. Grouped by step name and message, with ids, numbers, URLs and quoted values ignored.</li>
-            <li><strong>False success</strong>: the last call to a tool failed (it raised, or returned <code>{'{"error": ...}'}</code> or <code>{'{"ok": false}'}</code>), yet the final answer says the task worked (&ldquo;Done&rdquo;, &ldquo;has been cancelled&rdquo;) without admitting the failure.</li>
-            <li><strong>Loop</strong>: a tool called 3 or more times with identical input in one run.</li>
+            <li><strong>False success</strong>: the last call to a tool failed (it raised, or returned <code>{'{"error": ...}'}</code>, <code>{'{"ok": false}'}</code>, <code>{'{"isError": true}'}</code>, a failed status or a 4xx/5xx code), yet the final answer says the task worked (&ldquo;Done&rdquo;, &ldquo;has been cancelled&rdquo;, &ldquo;I went ahead and refunded it&rdquo;) without admitting the failure. A claim about a different tool that did work doesn&apos;t count. Matching is by English wording, so it misses some phrasings and other languages; turn on the LLM judge to catch those.</li>
+            <li><strong>Loop</strong>: a tool called 3 or more times in one run with the same input and the same result each time. Key order, extra spaces, timestamps and request ids don&apos;t make calls different; letter case does. Polling whose result changes is not a loop.</li>
             <li><strong>Empty answer</strong>: an LLM call that finished with no content and no tool calls.</li>
-            <li><strong>Truncated</strong>: an LLM call with finish reason <code>length</code> or <code>max_tokens</code>.</li>
+            <li><strong>Truncated</strong>: an LLM call that ran out of output tokens (finish or stop reason <code>length</code>, <code>max_tokens</code> or <code>max_output_tokens</code>, as OpenAI, Anthropic, Gemini, Bedrock and OpenTelemetry report it).</li>
             <li><strong>Slow call</strong>: an LLM call over 30 seconds.</li>
             <li><strong>Expensive run</strong>: a run costing more than $1.</li>
             <li><strong>Runaway run</strong>: more than 250 steps in one run.</li>

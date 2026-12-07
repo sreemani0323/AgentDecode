@@ -1,0 +1,349 @@
+{
+  "trials": 2000,
+  "releaseAA": [
+    {
+      "n": 20,
+      "worse": 0.333,
+      "better": 0.208,
+      "by": {
+        "problems": 0.0065,
+        "failed": 0,
+        "p95": 0.255,
+        "cost": 0.102
+      }
+    },
+    {
+      "n": 50,
+      "worse": 0.193,
+      "better": 0.13,
+      "by": {
+        "problems": 0.02,
+        "failed": 0,
+        "p95": 0.167,
+        "cost": 0.0155
+      }
+    },
+    {
+      "n": 100,
+      "worse": 0.121,
+      "better": 0.064,
+      "by": {
+        "problems": 0.022,
+        "failed": 0.007,
+        "p95": 0.0955,
+        "cost": 0.0015
+      }
+    },
+    {
+      "n": 200,
+      "worse": 0.068,
+      "better": 0.0515,
+      "by": {
+        "problems": 0.023,
+        "failed": 0.0165,
+        "p95": 0.032,
+        "cost": 0
+      }
+    },
+    {
+      "n": 500,
+      "worse": 0.0275,
+      "better": 0.029,
+      "by": {
+        "problems": 0.024,
+        "failed": 0.0025,
+        "p95": 0.001,
+        "cost": 0
+      }
+    },
+    {
+      "n": 1000,
+      "worse": 0.0245,
+      "better": 0.023,
+      "by": {
+        "problems": 0.0245,
+        "failed": 0,
+        "p95": 0,
+        "cost": 0
+      }
+    }
+  ],
+  "releasePower": [
+    {
+      "n": 20,
+      "deltas": [
+        2,
+        5,
+        10,
+        20
+      ],
+      "power": [
+        0.3395,
+        0.3465,
+        0.4235,
+        0.6185
+      ]
+    },
+    {
+      "n": 50,
+      "deltas": [
+        2,
+        5,
+        10,
+        20
+      ],
+      "power": [
+        0.2135,
+        0.3,
+        0.489,
+        0.877
+      ]
+    },
+    {
+      "n": 100,
+      "deltas": [
+        2,
+        5,
+        10,
+        20
+      ],
+      "power": [
+        0.178,
+        0.354,
+        0.7215,
+        0.9855
+      ]
+    },
+    {
+      "n": 200,
+      "deltas": [
+        2,
+        5,
+        10,
+        20
+      ],
+      "power": [
+        0.1645,
+        0.5135,
+        0.9335,
+        1
+      ]
+    },
+    {
+      "n": 500,
+      "deltas": [
+        2,
+        5,
+        10,
+        20
+      ],
+      "power": [
+        0.2765,
+        0.8635,
+        1,
+        1
+      ]
+    },
+    {
+      "n": 1000,
+      "deltas": [
+        2,
+        5,
+        10,
+        20
+      ],
+      "power": [
+        0.458,
+        0.9885,
+        1,
+        1
+      ]
+    }
+  ],
+  "releaseLatCost": [
+    {
+      "n": 20,
+      "latency": 0.727,
+      "cost": 0.898
+    },
+    {
+      "n": 50,
+      "latency": 0.7685,
+      "cost": 0.955
+    },
+    {
+      "n": 100,
+      "latency": 0.846,
+      "cost": 0.9605
+    },
+    {
+      "n": 200,
+      "latency": 0.9025,
+      "cost": 0.956
+    },
+    {
+      "n": 500,
+      "latency": 0.9635,
+      "cost": 0.9745
+    }
+  ],
+  "healthSteady": [
+    {
+      "perHour": 1,
+      "rates": [
+        0.01,
+        0.02,
+        0.05,
+        0.1
+      ],
+      "row": [
+        {
+          "degraded": 0.209,
+          "failing": 0
+        },
+        {
+          "degraded": 0.258,
+          "failing": 0
+        },
+        {
+          "degraded": 0.405,
+          "failing": 0.004
+        },
+        {
+          "degraded": 0.727,
+          "failing": 0.023
+        }
+      ]
+    },
+    {
+      "perHour": 5,
+      "rates": [
+        0.01,
+        0.02,
+        0.05,
+        0.1
+      ],
+      "row": [
+        {
+          "degraded": 0.039,
+          "failing": 0.007
+        },
+        {
+          "degraded": 0.092,
+          "failing": 0.021
+        },
+        {
+          "degraded": 0.324,
+          "failing": 0.036
+        },
+        {
+          "degraded": 0.543,
+          "failing": 0.121
+        }
+      ]
+    },
+    {
+      "perHour": 20,
+      "rates": [
+        0.01,
+        0.02,
+        0.05,
+        0.1
+      ],
+      "row": [
+        {
+          "degraded": 0.176,
+          "failing": 0
+        },
+        {
+          "degraded": 0.328,
+          "failing": 0.002
+        },
+        {
+          "degraded": 0.434,
+          "failing": 0.013
+        },
+        {
+          "degraded": 0.714,
+          "failing": 0.063
+        }
+      ]
+    },
+    {
+      "perHour": 100,
+      "rates": [
+        0.01,
+        0.02,
+        0.05,
+        0.1
+      ],
+      "row": [
+        {
+          "degraded": 0.046,
+          "failing": 0
+        },
+        {
+          "degraded": 0.094,
+          "failing": 0
+        },
+        {
+          "degraded": 0.473,
+          "failing": 0
+        },
+        {
+          "degraded": 0.965,
+          "failing": 0
+        }
+      ]
+    },
+    {
+      "perHour": 1000,
+      "rates": [
+        0.01,
+        0.02,
+        0.05,
+        0.1
+      ],
+      "row": [
+        {
+          "degraded": 0,
+          "failing": 0
+        },
+        {
+          "degraded": 0.001,
+          "failing": 0
+        },
+        {
+          "degraded": 0.523,
+          "failing": 0
+        },
+        {
+          "degraded": 1,
+          "failing": 0
+        }
+      ]
+    }
+  ],
+  "healthIncident": [
+    {
+      "perHour": 1,
+      "detected": 0.347
+    },
+    {
+      "perHour": 5,
+      "detected": 0.449
+    },
+    {
+      "perHour": 20,
+      "detected": 0.956
+    },
+    {
+      "perHour": 100,
+      "detected": 0.999
+    },
+    {
+      "perHour": 1000,
+      "detected": 1
+    }
+  ]
+}

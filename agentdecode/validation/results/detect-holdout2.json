@@ -1,0 +1,277 @@
+{
+  "seeds": 50,
+  "perScenario": [
+    {
+      "id": "h2.fs_subscription_is_error",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "h2.fs_refund_unable_text",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "h2.fs_booked_exclaim",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "h2.fs_camel_tool",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "h2.fs_nested_rejected",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "h2.loop_epoch_ms_key",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "h2.loop_output_has_fetched_at",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "h2.trunc_cohere_upper",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "truncated": 50
+      }
+    },
+    {
+      "id": "h2.trunc_anthropic_raw",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "truncated": 50
+      }
+    },
+    {
+      "id": "h2.empty_null_content",
+      "group": "fault",
+      "expect": [
+        "empty_output"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "empty_output": 50
+      }
+    },
+    {
+      "id": "h2.empty_whitespace",
+      "group": "fault",
+      "expect": [
+        "empty_output"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "empty_output": 50
+      }
+    },
+    {
+      "id": "h2.clean_negated_claim",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "h2.clean_side_tool_failed",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "h2.clean_empty_error_fields",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "h2.clean_two_identical_calls",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "h2.clean_sampling_tool",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "h2.clean_result_success_with_warnings",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "h2.clean_tool_call_finish",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "h2.clean_refund_retry_recovered",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    }
+  ],
+  "metrics": [
+    {
+      "type": "exception",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "type": "tool_loop",
+      "tp": 100,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "runaway",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "type": "empty_output",
+      "tp": 100,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "truncated",
+      "tp": 100,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "slow_llm",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "type": "cost_spike",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "type": "false_success",
+      "tp": 200,
+      "fp": 0,
+      "fn": 50,
+      "precision": 1,
+      "recall": 0.8,
+      "f1": 0.888888888888889
+    }
+  ],
+  "anyFault": 550,
+  "anyFaultCaught": 500,
+  "clean": 400,
+  "cleanFlagged": 0
+}

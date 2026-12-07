@@ -1,0 +1,48 @@
+
+1a. Release comparison, A/A (nothing changed). 2000 trials per cell.
+    Share of comparisons that say "worse", and which metric triggered it.
+
+runs/release    P(worse)  P(better)   by problems  by failed   by p95   by cost
+20                  0.7%       0.4%          0.7%       0.0%     0.0%      0.0%
+50                  5.2%       4.3%          2.0%       0.0%     1.9%      1.5%
+100                 4.4%       3.7%          2.2%       0.7%     1.4%      0.1%
+200                 4.7%       4.8%          2.3%       1.7%     0.9%      0.0%
+500                 2.8%       2.9%          2.4%       0.3%     0.1%      0.0%
+1000                2.5%       2.3%          2.5%       0.0%     0.0%      0.0%
+
+1b. Release comparison, power: P(verdict "worse") when the problem rate rose from 5% by Δ points.
+
+runs/release      +2 pts    +5 pts   +10 pts   +20 pts
+20                  1.5%      4.7%     15.7%     44.0%
+50                  9.0%     18.0%     40.3%     85.3%
+100                10.2%     30.9%     69.3%     98.6%
+200                14.6%     50.2%     93.0%    100.0%
+500                27.6%     86.4%    100.0%    100.0%
+1000               45.8%     98.9%    100.0%    100.0%
+
+1c. Release comparison: P("worse") when latency really rose 50%, and when cost really rose 50%.
+
+20             latency +50%:   0.9%   cost +50%:   0.4%
+50             latency +50%:  35.4%   cost +50%:  94.8%
+100            latency +50%:  61.4%   cost +50%:  96.0%
+200            latency +50%:  83.8%   cost +50%:  95.6%
+500            latency +50%:  96.4%   cost +50%:  97.5%
+
+2a. Health line for a steady agent (nothing wrong), one check per hour.
+    Share of hourly checks that show Degraded or Failing.
+
+runs/hour      true 1.0%    true 2.0%    true 5.0%   true 10.0%
+1                   0.0%         0.4%         6.4%        31.7%
+5                   0.4%         0.6%         4.4%        35.6%
+20                  0.0%         1.0%         6.0%        31.0%
+100                 0.6%         0.5%         6.9%        66.4%
+1000                0.0%         0.1%         5.0%       100.0%
+
+2b. Health line during a real incident: problem rate jumps from 2% to 15%.
+    Share of hourly checks that show Degraded or Failing.
+
+1           1.5%
+5           15.7%
+20          54.5%
+100         99.5%
+1000        100.0%

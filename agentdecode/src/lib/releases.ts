@@ -7,10 +7,18 @@
  *   - each release needs at least MIN_RUNS runs before we judge it ("too early" otherwise);
  *   - problem and failure rates use a two-proportion z-test (|z| >= 1.96, about 95% confidence)
  *     and must move by at least 2 percentage points;
- *   - speed (slowest 5%) and cost per run must move by at least 25%.
+ *   - speed (slowest 5%) and cost per run are judged from MIN_RUNS_SPEED_COST runs per release, and
+ *     must move by at least 25% AND clear a significance test:
+ *     the p95s' confidence intervals (from order statistics, no assumption about the latency
+ *     distribution) must not overlap, and cost uses a Welch z-test on the per-run mean. Without
+ *     those inputs, speed and cost are not judged. A p95 from 20 runs is mostly noise: judging it
+ *     on the 25% rule alone said "worse" in a third of releases where nothing changed
+ *     (validation/stats.ts, VALIDATION.md).
  */
 
 export const MIN_RUNS = 20
+/** Speed and cost are only judged from this many runs per release: below it, tails and means are too noisy. */
+export const MIN_RUNS_SPEED_COST = 50
 
 export interface ReleaseStat {
   release: string
@@ -20,7 +28,32 @@ export interface ReleaseStat {
   failed: number
   problems: number
   p95: number | null
+  /** Confidence interval of p95 (see p95Quantiles); speed is only judged when both are known. */
+  p95Lo?: number | null
+  p95Hi?: number | null
   costPerRun: number
+  /** Sample standard deviation of per-run cost; cost is only judged when known. */
+  costSd?: number | null
+}
+
+/**
+ * Two non-overlapping intervals at this z is roughly a 5% two-sided test when the two releases have
+ * similar spread (Payton et al. 2003: ~84% intervals).
+ */
+export const P95_Z = 1.4
+/**
+ * Which quantiles bound p95 for n runs: the order-statistic (binomial) interval
+ * 0.95 ± z·sqrt(0.95·0.05/n), clamped to [0, 1]. The SQL uses the same formula.
+ */
+export function p95Quantiles(n: number, z = P95_Z): [number, number] {
+  const h = z * Math.sqrt((0.95 * 0.05) / Math.max(n, 1))
+  return [Math.max(0, 0.95 - h), Math.min(1, 0.95 + h)]
+}
+
+/** Welch z for two means. 0 when it can't be computed. */
+export function welchZ(m1: number, sd1: number, n1: number, m2: number, sd2: number, n2: number): number {
+  const se = Math.sqrt((sd1 * sd1) / n1 + (sd2 * sd2) / n2)
+  return se > 0 ? (m2 - m1) / se : 0
 }
 
 export type Verdict = 'worse' | 'better' | 'same' | 'too_early'
@@ -76,12 +109,17 @@ export function compareReleases(base: ReleaseStat, head: ReleaseStat): Compariso
   proportion('problems', 'Runs with problems', base.problems, head.problems)
   proportion('failed', 'Failed runs', base.failed, head.failed)
 
-  const relative = (metric: 'p95' | 'cost', label: string, from: number | null, to: number | null) => {
-    if (from == null || to == null || from <= 0) return
+  const relative = (metric: 'p95' | 'cost', label: string, from: number | null, to: number | null, significant: boolean) => {
+    if (from == null || to == null || from <= 0 || !significant || base.runs < MIN_RUNS_SPEED_COST || head.runs < MIN_RUNS_SPEED_COST) return
     if (Math.abs(to - from) / from >= 0.25) changes.push({ metric, label, from, to, direction: to > from ? 'worse' : 'better' })
   }
-  relative('p95', 'Slowest 5% of runs', base.p95, head.p95)
-  relative('cost', 'Cost per run', base.costPerRun, head.costPerRun)
+  const known = (v: number | null | undefined): v is number => v != null && Number.isFinite(v)
+  const p95Apart =
+    known(base.p95Lo) && known(base.p95Hi) && known(head.p95Lo) && known(head.p95Hi) && (head.p95Lo > base.p95Hi || head.p95Hi < base.p95Lo)
+  relative('p95', 'Slowest 5% of runs', base.p95, head.p95, p95Apart)
+  const costSignificant =
+    known(base.costSd) && known(head.costSd) && Math.abs(welchZ(base.costPerRun, base.costSd, base.runs, head.costPerRun, head.costSd, head.runs)) >= 1.96
+  relative('cost', 'Cost per run', base.costPerRun, head.costPerRun, costSignificant)
 
   const worse = changes.filter((c) => c.direction === 'worse')
   const better = changes.filter((c) => c.direction === 'better')

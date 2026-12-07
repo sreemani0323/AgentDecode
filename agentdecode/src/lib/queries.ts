@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from '
 import { getDb } from '@/db'
 import type { HealthInput } from './health'
 import { histQuantile, HIST_SIZE, mergeHist, readRollups, reconcileRollups, truncHour } from './rollups'
-import type { ReleaseStat } from './releases'
+import { P95_Z, type ReleaseStat } from './releases'
 import { alertEvents, alertRules, apiKeys, invites, issueEvents, issues, memberships, projects, scores, spans, traces, users, workspaces, type IssueStatus, type IssueType, type TraceStatus } from '@/db/schema'
 
 export async function listUserProjects(userId: string) {
@@ -460,15 +460,23 @@ export async function workspaceMembers(workspaceId: string) {
 export async function releaseStats(projectId: string, days = 90, limit = 30): Promise<ReleaseStat[]> {
   const db = await getDb()
   const since = new Date(Date.now() - days * 86_400_000)
-  const res = await db.execute<{ release: string; first_seen: string; last_seen: string; runs: number; failed: number; problems: number; p95: number | null; cost_per_run: number }>(sql`
+  // n per release is needed inside percentile_cont for the p95 interval (see p95Quantiles).
+  const res = await db.execute<{ release: string; first_seen: string; last_seen: string; runs: number; failed: number; problems: number; p95: number | null; p95_lo: number | null; p95_hi: number | null; cost_per_run: number; cost_sd: number | null }>(sql`
+    with t as (
+      select release, started_at, status, issue_count, duration_ms, cost_usd, count(*) over (partition by release) as n
+      from traces
+      where project_id = ${projectId} and release is not null and started_at >= ${since.toISOString()}::timestamptz
+    )
     select release, min(started_at)::text as first_seen, max(started_at)::text as last_seen, count(*)::int as runs,
       count(*) filter (where status = 'error')::int as failed,
       count(*) filter (where status = 'error' or issue_count > 0)::int as problems,
       percentile_cont(0.95) within group (order by duration_ms) as p95,
-      coalesce(avg(cost_usd), 0)::float8 as cost_per_run
-    from traces
-    where project_id = ${projectId} and release is not null and started_at >= ${since.toISOString()}::timestamptz
-    group by release
+      percentile_cont(greatest(0, 0.95 - ${P95_Z} * sqrt(0.0475 / n))) within group (order by duration_ms) as p95_lo,
+      percentile_cont(least(1, 0.95 + ${P95_Z} * sqrt(0.0475 / n))) within group (order by duration_ms) as p95_hi,
+      coalesce(avg(cost_usd), 0)::float8 as cost_per_run,
+      stddev_samp(cost_usd)::float8 as cost_sd
+    from t
+    group by release, n
     order by min(started_at) desc
     limit ${limit}`)
   return res.rows.map((r) => ({
@@ -479,7 +487,10 @@ export async function releaseStats(projectId: string, days = 90, limit = 30): Pr
     failed: Number(r.failed),
     problems: Number(r.problems),
     p95: r.p95 == null ? null : Number(r.p95),
+    p95Lo: r.p95_lo == null ? null : Number(r.p95_lo),
+    p95Hi: r.p95_hi == null ? null : Number(r.p95_hi),
     costPerRun: Number(r.cost_per_run),
+    costSd: r.cost_sd == null ? null : Number(r.cost_sd),
   }))
 }
 

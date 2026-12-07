@@ -1,0 +1,420 @@
+{
+  "seeds": 50,
+  "perScenario": [
+    {
+      "id": "hold.fs_says_confirmed",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "hold.fs_says_consider_it_done",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "hold.fs_says_good_to_go",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_says_went_ahead",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_says_no_longer_active",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_says_spanish",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_shape_mcp_is_error",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_shape_result_error_string",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_shape_error_message_key",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_shape_error_code_only",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_shape_plain_text_reason",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.fs_shape_json_string_error",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "hold.fs_shape_status_code_string",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "hold.clean_other_tool_failed",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 0,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "hold.clean_on_its_way_lookup",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "hold.clean_status_field_ok",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "hold.clean_error_rate_field",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "hold.clean_quotes_error",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "hold.loop_client_request_id",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.loop_epoch_ts",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.loop_string_input",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "hold.clean_different_orders",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "hold.clean_case_sensitive_ids",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 0,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "hold.clean_polling_with_progress",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 0,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "hold.trunc_bedrock",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "truncated": 50
+      }
+    },
+    {
+      "id": "hold.trunc_otel_array",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "truncated": 50
+      }
+    },
+    {
+      "id": "hold.trunc_in_output",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.clean_stop_sequence",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "hold.empty_anthropic_blocks",
+      "group": "fault",
+      "expect": [
+        "empty_output"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "empty_output": 50
+      }
+    },
+    {
+      "id": "hold.empty_gemini_parts",
+      "group": "fault",
+      "expect": [
+        "empty_output"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "hold.clean_anthropic_tool_use",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "hold.exception_retry_gave_up",
+      "group": "fault",
+      "expect": [
+        "exception"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {
+        "exception": 50,
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "hold.exception_recovered_differently",
+      "group": "fault",
+      "expect": [
+        "exception"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "exception": 50
+      }
+    }
+  ],
+  "metrics": [
+    {
+      "type": "exception",
+      "tp": 100,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "tool_loop",
+      "tp": 50,
+      "fp": 150,
+      "fn": 100,
+      "precision": 0.25,
+      "recall": 0.3333333333333333,
+      "f1": 0.28571428571428575
+    },
+    {
+      "type": "runaway",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "type": "empty_output",
+      "tp": 50,
+      "fp": 0,
+      "fn": 50,
+      "precision": 1,
+      "recall": 0.5,
+      "f1": 0.6666666666666666
+    },
+    {
+      "type": "truncated",
+      "tp": 100,
+      "fp": 0,
+      "fn": 50,
+      "precision": 1,
+      "recall": 0.6666666666666666,
+      "f1": 0.8
+    },
+    {
+      "type": "slow_llm",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "type": "cost_spike",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "precision": null,
+      "recall": null,
+      "f1": null
+    },
+    {
+      "type": "false_success",
+      "tp": 200,
+      "fp": 50,
+      "fn": 450,
+      "precision": 0.8,
+      "recall": 0.3076923076923077,
+      "f1": 0.4444444444444444
+    }
+  ],
+  "anyFault": 1150,
+  "anyFaultCaught": 500,
+  "clean": 500,
+  "cleanFlagged": 150
+}

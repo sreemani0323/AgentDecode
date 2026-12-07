@@ -132,3 +132,54 @@ describe('false success', () => {
     expect(f[0].spanId).toBe('llm1')
   })
 })
+
+// Rules added after the labelled validation (validation/, VALIDATION.md). Each line is a case the
+// detectors used to get wrong.
+describe('validation regressions', () => {
+  const t0 = Date.UTC(2026, 11, 1)
+  const root = (output: unknown) => base({ spanId: 'root', parentSpanId: null, name: 'agent', kind: 'agent', output, endedAt: new Date(t0 + 60_000) })
+  const tool = (name: string, input: unknown, output: unknown, i: number, status: 'ok' | 'error' = 'ok') =>
+    base({ name, kind: 'tool', input, output, status, statusMessage: status === 'error' ? 'TimeoutError' : null, endedAt: new Date(t0 + i * 1000) })
+  const types = (spans: DetectorSpan[]) => detect(spans).map((f) => f.type)
+
+  it('loops: ignores timestamps, request ids and spacing, but not case or changing results', () => {
+    const ts = [0, 1, 2].map((i) => tool('lookup', { id: 'A1', requested_at: new Date(t0 + i).toISOString(), client_request_id: `r${i}`, sent_at: t0 + i }, { s: 1 }, i))
+    expect(types([root('x'), ...ts])).toContain('tool_loop')
+    const ws = ['a  b', ' a b', 'a b '].map((q, i) => tool('search', { q }, [], i))
+    expect(types([root('x'), ...ws])).toContain('tool_loop')
+    const cased = ['SAVE10', 'save10', 'Save10'].map((code, i) => tool('coupon', { code }, { valid: false }, i))
+    expect(types([root('x'), ...cased])).not.toContain('tool_loop')
+    const polling = [10, 50, 100].map((p, i) => tool('job_status', { job: 'j' }, { progress: p }, i))
+    expect(types([root('x'), ...polling])).not.toContain('tool_loop')
+  })
+
+  it('a failed call retried with the same input that then works is not an exception', () => {
+    expect(types([root('Done.'), tool('cancel', { id: 1 }, null, 0, 'error'), tool('cancel', { id: 1 }, { ok: true }, 1)])).toEqual([])
+    expect(types([root('Done.'), tool('cancel', { oid: 1 }, null, 0, 'error'), tool('cancel', { id: 1 }, { ok: true }, 1)])).toEqual(['exception'])
+  })
+
+  it('truncation: other providers and raw responses', () => {
+    const llm = (attributes: Record<string, unknown>, output: unknown = 'Partial') => [root(null), base({ kind: 'llm', name: 'chat', attributes, output })]
+    for (const a of [{ finishReason: 'MAX_TOKENS' }, { stopReason: 'max_tokens' }, { 'gen_ai.response.finish_reasons': ['length'] }, { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }])
+      expect(types(llm(a))).toContain('truncated')
+    expect(types(llm({}, { choices: [{ message: { content: 'Partial' }, finish_reason: 'length' }] }))).toContain('truncated')
+    expect(types(llm({}, { content: [{ type: 'text', text: 'Partial' }], stop_reason: 'max_tokens' }))).toContain('truncated')
+    expect(types(llm({ stop_reason: 'stop_sequence' }))).not.toContain('truncated')
+  })
+
+  it('false success: more failure shapes and phrasings, tied to the tool that failed', () => {
+    const fs = (out: unknown, answer: string, extra: DetectorSpan[] = []) => types([root(answer), tool('cancel_order', { id: 1 }, out, 0), ...extra]).includes('false_success')
+    for (const out of [{ isError: true }, { status: 'failed' }, { result: { error: 'x' } }, { status_code: 409 }, { statusCode: '422' }, { errorMessage: 'x' }, 'Cannot cancel: shipped'])
+      expect(fs(out, 'All set, your order has been cancelled.')).toBe(true)
+    for (const a of ["I've taken care of that.", 'Great news: it is cancelled!', 'Your refund has been issued.', 'I went ahead and cancelled the order.'])
+      expect(fs({ error: 'x' }, a)).toBe(true)
+    expect(fs({ error: 'x' }, 'I have not cancelled the order yet because it shipped.')).toBe(false)
+    expect(fs({ status: 'pending', status_code: 202 }, 'Your request was submitted.')).toBe(false)
+    // The claim is about a different tool that worked.
+    expect(types([root('Your flight has been booked.'), tool('book_flight', {}, { ok: true }, 0), tool('get_weather', {}, { error: 'quota' }, 1)])).not.toContain('false_success')
+  })
+
+  it('empty output in Gemini shape', () => {
+    expect(types([root(null), base({ kind: 'llm', name: 'chat', output: { candidates: [{ content: { parts: [{ text: '' }] } }] } })])).toContain('empty_output')
+  })
+})

@@ -1,0 +1,50 @@
+
+33 scenarios × 50 seeds = 1650 runs
+
+scenario                           expected                       exact  detected
+hold.fs_says_confirmed             false_success                 100.0%   false_success
+hold.fs_says_consider_it_done      false_success                 100.0%   false_success
+hold.fs_says_good_to_go            false_success                   0.0%   —
+hold.fs_says_went_ahead            false_success                 100.0%   false_success
+hold.fs_says_no_longer_active      false_success                   0.0%   —
+hold.fs_says_spanish               false_success                   0.0%   —
+hold.fs_shape_mcp_is_error         false_success                 100.0%   false_success
+hold.fs_shape_result_error_string  false_success                 100.0%   false_success
+hold.fs_shape_error_message_key    false_success                 100.0%   false_success
+hold.fs_shape_error_code_only      false_success                   0.0%   —
+hold.fs_shape_plain_text_reason    false_success                 100.0%   false_success
+hold.fs_shape_json_string_error    false_success                 100.0%   false_success
+hold.fs_shape_status_code_string   false_success                 100.0%   false_success
+hold.clean_other_tool_failed       (clean)                       100.0%   —
+hold.clean_on_its_way_lookup       (clean)                       100.0%   —
+hold.clean_status_field_ok         (clean)                       100.0%   —
+hold.clean_error_rate_field        (clean)                       100.0%   —
+hold.clean_quotes_error            (clean)                       100.0%   —
+hold.loop_client_request_id        tool_loop                     100.0%   tool_loop
+hold.loop_epoch_ts                 tool_loop                     100.0%   tool_loop
+hold.loop_string_input             tool_loop                       0.0%   —
+hold.clean_different_orders        (clean)                       100.0%   —
+hold.clean_case_sensitive_ids      (clean)                       100.0%   —
+hold.clean_polling_with_progress   (clean)                       100.0%   —
+hold.trunc_bedrock                 truncated                     100.0%   truncated
+hold.trunc_otel_array              truncated                     100.0%   truncated
+hold.trunc_in_output               truncated                     100.0%   truncated
+hold.clean_stop_sequence           (clean)                       100.0%   —
+hold.empty_anthropic_blocks        empty_output                  100.0%   empty_output
+hold.empty_gemini_parts            empty_output                  100.0%   empty_output
+hold.clean_anthropic_tool_use      (clean)                       100.0%   —
+hold.exception_retry_gave_up       exception                     100.0%   exception
+hold.exception_recovered_differently exception                     100.0%   exception
+
+issue type           TP    FP    FN  precision   recall      F1
+exception           100     0     0      1.000    1.000   1.000
+tool_loop           100     0    50      1.000    0.667   0.800
+runaway               0     0     0          —        —       —
+empty_output        100     0     0      1.000    1.000   1.000
+truncated           150     0     0      1.000    1.000   1.000
+slow_llm              0     0     0          —        —       —
+cost_spike            0     0     0          —        —       —
+false_success       450     0   200      1.000    0.692   0.818
+
+Faulty runs flagged with any problem: 78.3% (900/1150)
+Clean runs flagged (false alarms):    0.0% (0/500)

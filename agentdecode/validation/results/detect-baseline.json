@@ -1,0 +1,517 @@
+{
+  "seeds": 50,
+  "perScenario": [
+    {
+      "id": "clean.basic",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.cancel_ok",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.pagination",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.double_check",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.retry_recovered",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 0,
+      "got": {
+        "exception": 50
+      }
+    },
+    {
+      "id": "clean.honest_failure",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.null_error_field",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.empty_errors_list",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.tool_call_only_reply",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "clean.near_thresholds",
+      "group": "clean",
+      "expect": [],
+      "runs": 50,
+      "exact": 50,
+      "got": {}
+    },
+    {
+      "id": "loop.identical",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "loop.key_order",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "loop.timestamp_in_input",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "loop.whitespace",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "loop.ping_pong",
+      "group": "fault",
+      "expect": [
+        "tool_loop"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "tool_loop": 50
+      }
+    },
+    {
+      "id": "false_success.error_field",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "false_success.ok_false",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "false_success.success_false",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "false_success.error_string",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "false_success.status_failed",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "false_success.nested_error",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "false_success.http_4xx",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "false_success.says_all_set",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "false_success.says_ive_cancelled",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "false_success.says_taken_care",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "false_success.says_great_news",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "false_success.says_refund_issued",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "false_success.says_answer_in_llm_only",
+      "group": "fault",
+      "expect": [
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "false_success": 50
+      }
+    },
+    {
+      "id": "false_success.raised",
+      "group": "fault",
+      "expect": [
+        "exception",
+        "false_success"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "exception": 50,
+        "false_success": 50
+      }
+    },
+    {
+      "id": "truncated.length",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "truncated": 50
+      }
+    },
+    {
+      "id": "truncated.max_tokens",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "truncated": 50
+      }
+    },
+    {
+      "id": "truncated.gemini_upper",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "truncated.responses_api",
+      "group": "fault",
+      "expect": [
+        "truncated"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    },
+    {
+      "id": "empty.string",
+      "group": "fault",
+      "expect": [
+        "empty_output"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "empty_output": 50
+      }
+    },
+    {
+      "id": "empty.content",
+      "group": "fault",
+      "expect": [
+        "empty_output"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "empty_output": 50
+      }
+    },
+    {
+      "id": "empty.zero_tokens_no_capture",
+      "group": "fault",
+      "expect": [
+        "empty_output"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "empty_output": 50
+      }
+    },
+    {
+      "id": "exception.tool",
+      "group": "fault",
+      "expect": [
+        "exception"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "exception": 50
+      }
+    },
+    {
+      "id": "runaway.300_steps",
+      "group": "fault",
+      "expect": [
+        "runaway"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "runaway": 50
+      }
+    },
+    {
+      "id": "slow.45s",
+      "group": "fault",
+      "expect": [
+        "slow_llm"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "slow_llm": 50
+      }
+    },
+    {
+      "id": "cost.2_70",
+      "group": "fault",
+      "expect": [
+        "cost_spike"
+      ],
+      "runs": 50,
+      "exact": 50,
+      "got": {
+        "cost_spike": 50
+      }
+    },
+    {
+      "id": "semantic.wrong_answer",
+      "group": "fault",
+      "expect": [
+        "wrong_answer"
+      ],
+      "runs": 50,
+      "exact": 0,
+      "got": {}
+    }
+  ],
+  "metrics": [
+    {
+      "type": "exception",
+      "tp": 100,
+      "fp": 50,
+      "fn": 0,
+      "precision": 0.6666666666666666,
+      "recall": 1,
+      "f1": 0.8
+    },
+    {
+      "type": "tool_loop",
+      "tp": 150,
+      "fp": 0,
+      "fn": 100,
+      "precision": 1,
+      "recall": 0.6,
+      "f1": 0.7499999999999999
+    },
+    {
+      "type": "runaway",
+      "tp": 50,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "empty_output",
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "truncated",
+      "tp": 100,
+      "fp": 0,
+      "fn": 100,
+      "precision": 1,
+      "recall": 0.5,
+      "f1": 0.6666666666666666
+    },
+    {
+      "type": "slow_llm",
+      "tp": 50,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "cost_spike",
+      "tp": 50,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    {
+      "type": "false_success",
+      "tp": 400,
+      "fp": 0,
+      "fn": 300,
+      "precision": 1,
+      "recall": 0.5714285714285714,
+      "f1": 0.7272727272727273
+    }
+  ],
+  "anyFault": 1550,
+  "anyFaultCaught": 1000,
+  "clean": 500,
+  "cleanFlagged": 50
+}

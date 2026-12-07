@@ -13,6 +13,8 @@ It works like an error tracker for agents:
 - **Alerts.** Email or Slack/Discord/any webhook on new issues, failure rate, p95 latency or spend.
 - **Teams.** Workspaces, projects, roles, invites, API keys and data retention.
 
+How accurate is it? [VALIDATION.md](VALIDATION.md) measures the detectors, release comparison and health line on labelled runs, including runs never used for tuning, with every number reproducible.
+
 ## Send traces
 
 Python:
@@ -120,6 +122,7 @@ agents ──SDK / OTLP──▶  POST /api/v1/traces, /api/otlp/v1/traces
 | `agentdecode/drizzle/` | SQL migrations |
 | `sdks/python/` | Python SDK (`agentdecode`): zero dependencies, sync, async and generators |
 | `sdks/typescript/` | TypeScript SDK (`@agentdecode/sdk`): zero dependencies, Node 18+ |
+| `agentdecode/validation/` | Labelled runs and the scripts behind [VALIDATION.md](VALIDATION.md) |
 | `examples/` | A real tool-calling agent you can break on purpose (loop, cut-off, error), with or without an LLM key |
 
 ## Development

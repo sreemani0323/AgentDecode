@@ -73,6 +73,30 @@ function stableJson(v: unknown): string {
     .join(',')}}`
 }
 
+/**
+ * A tool input or output as a loop key. Key order and runs of whitespace don't matter (case does:
+ * "SAVE10" and "save10" can be different things). Values that change on every call without
+ * changing the request are masked: timestamps, epoch times, request/trace ids, nonces, attempts.
+ */
+const VOLATILE_KEY = /(^|_|-)(timestamp|ts|time|now|nonce|attempt|attempts|retry|retries|retry_count)$|(^|_)(request|req|client_request|idempotency|correlation|trace|span)_?(id|key)$|_at$|^(requestId|clientRequestId|idempotencyKey|correlationId|traceId|spanId|sentAt|createdAt|requestedAt)$/i
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(z|[+-]\d{2}:?\d{2})?$/i
+const EPOCH = (n: number) => (n > 1e9 && n < 4e9) || (n > 1e12 && n < 4e12)
+export function loopKey(v: unknown): string {
+  if (typeof v === 'string') {
+    const t = v.trim().replace(/\s+/g, ' ')
+    return JSON.stringify(ISO_TIME.test(t) ? '<time>' : t)
+  }
+  if (typeof v === 'number' && EPOCH(v)) return '"<time>"'
+  if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null)
+  if (Array.isArray(v)) return `[${v.map(loopKey).join(',')}]`
+  const o = v as Record<string, unknown>
+  return `{${Object.keys(o)
+    .filter((k) => !VOLATILE_KEY.test(k))
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${loopKey(o[k])}`)
+    .join(',')}}`
+}
+
 function isEmpty(v: unknown): boolean {
   if (v === null || v === undefined) return true
   if (typeof v === 'string') return v.trim() === ''
@@ -83,6 +107,7 @@ function isEmpty(v: unknown): boolean {
     for (const k of ['content', 'text', 'completion', 'message']) if (k in o) return isEmpty(o[k])
     if ('choices' in o) return isEmpty(o.choices)
     if ('parts' in o) return isEmpty(o.parts)
+    if ('candidates' in o) return isEmpty(o.candidates)
     if ('role' in o && Object.keys(o).length === 1) return true
     return Object.keys(o).length === 0
   }
@@ -122,9 +147,15 @@ export function detect(spans: DetectorSpan[], settings: ProjectSettings = {}, tr
     return false
   }
 
+  // A failed tool call that a later call of the same tool with the same input then got right was
+  // retried and recovered: the run is fine. (Flaky tools still show in the Tools table.)
+  const recovered = (s: DetectorSpan) =>
+    s.kind === 'tool' &&
+    spans.some((o) => o !== s && o.kind === 'tool' && o.name === s.name && o.parentSpanId === s.parentSpanId && time(o.endedAt) > time(s.endedAt) && !toolResultFailed(o) && loopKey(o.input) === loopKey(s.input))
+
   // 1. Exceptions — grouped by span name + normalized message.
   for (const s of spans) {
-    if (s.status !== 'error' || descendantHasSameError(s)) continue
+    if (s.status !== 'error' || descendantHasSameError(s) || recovered(s)) continue
     const msg = s.statusMessage?.trim() || 'Unknown error'
     findings.push({
       type: 'exception',
@@ -135,11 +166,13 @@ export function detect(spans: DetectorSpan[], settings: ProjectSettings = {}, tr
     })
   }
 
-  // 2. Tool loops — the same tool called with identical input N+ times in one trace.
+  // 2. Tool loops — the same tool called N+ times with the same input and getting the same result
+  //    back, so the agent learns nothing new. (Polling whose result changes is not a loop; calls
+  //    that raised are retries, already reported as exceptions.)
   const toolCalls = new Map<string, DetectorSpan[]>()
   for (const s of spans) {
-    if (s.kind !== 'tool') continue
-    const key = `${s.name}\u0000${stableJson(s.input)}`
+    if (s.kind !== 'tool' || s.status === 'error') continue
+    const key = `${s.name}\u0000${loopKey(s.input)}\u0000${loopKey(s.output)}`
     toolCalls.set(key, [...(toolCalls.get(key) ?? []), s])
   }
   for (const calls of toolCalls.values()) {
@@ -149,7 +182,7 @@ export function detect(spans: DetectorSpan[], settings: ProjectSettings = {}, tr
       type: 'tool_loop',
       fingerprint: fingerprint('tool_loop', s.name),
       title: `Agent looped on ${s.name}`,
-      detail: `${s.name} was called ${calls.length} times with identical input in one run. The agent is likely not making progress: it may be ignoring the tool result, or the result does not answer what it needs.`,
+      detail: `${s.name} was called ${calls.length} times with the same input and returned the same result each time. The agent is not making progress: it may be ignoring the tool result, or the result does not answer what it needs.`,
       spanId: calls[cfg.loopThreshold - 1].spanId,
     })
   }
@@ -184,8 +217,8 @@ export function detect(spans: DetectorSpan[], settings: ProjectSettings = {}, tr
     }
 
     // 5. Truncation — the model hit its output token limit mid-answer.
-    const finish = String(s.attributes?.finish_reason ?? s.attributes?.stop_reason ?? '').toLowerCase()
-    if (finish === 'length' || finish === 'max_tokens') {
+    const finish = finishReason(s.attributes) ?? finishReasonInOutput(s.output)
+    if (finish && TRUNCATED.has(finish)) {
       findings.push({
         type: 'truncated',
         fingerprint: fingerprint('truncated', s.name, s.model ?? ''),
@@ -242,7 +275,7 @@ export function toolResultFailed(s: Pick<DetectorSpan, 'status' | 'output'>): bo
   let v = s.output
   if (typeof v === 'string') {
     const t = v.trim()
-    if (/^(error|failed|failure|exception)\b/i.test(t)) return true
+    if (/^(error|failed|failure|exception|cannot|can't|unable to|not allowed|denied|forbidden|invalid|not found)\b/i.test(t)) return true
     if (!t.startsWith('{')) return false
     try {
       v = JSON.parse(t)
@@ -252,9 +285,28 @@ export function toolResultFailed(s: Pick<DetectorSpan, 'status' | 'output'>): bo
   }
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false
   const o = v as Record<string, unknown>
-  if (o.ok === false || o.success === false) return true
-  const err = o.error ?? o.errors
-  return err !== undefined && err !== null && err !== false && !isEmpty(err)
+  return objectFailed(o, 0)
+}
+
+const FAILED_STATUS = /^(error|errored|failed|failure|fail|rejected|denied|declined|refused|unauthorized|forbidden|not_found|invalid)$/i
+const ERROR_KEY = /^(error|errors|err|error_?(message|msg|code|detail|details|type|description)|errorMessage|errorCode|errorDetail|errorDetails|errorType)$/i
+function objectFailed(o: Record<string, unknown>, depth: number): boolean {
+  if (o.ok === false || o.success === false || o.succeeded === false) return true
+  // MCP tool results and Anthropic tool_result blocks.
+  if (o.isError === true || o.is_error === true) return true
+  for (const [k, err] of Object.entries(o))
+    if (ERROR_KEY.test(k) && err !== undefined && err !== null && err !== false && !isEmpty(err)) return true
+  for (const k of ['status', 'result', 'outcome', 'state'])
+    if (typeof o[k] === 'string' && FAILED_STATUS.test((o[k] as string).trim())) return true
+  for (const k of ['status_code', 'statusCode', 'http_status', 'httpStatus', 'status']) {
+    const c = typeof o[k] === 'number' ? (o[k] as number) : typeof o[k] === 'string' && /^\d{3}$/.test(o[k] as string) ? Number(o[k]) : NaN
+    if (c >= 400 && c < 600) return true
+  }
+  // One level into common wrappers: {result: {error}}, {data: {ok: false}}, {response: {...}}.
+  if (depth === 0)
+    for (const k of ['result', 'data', 'response', 'body', 'output'])
+      if (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) && objectFailed(o[k] as Record<string, unknown>, 1)) return true
+  return false
 }
 
 /** The text of a message-like value: a string, {content}, {text}, or {choices:[{message:{content}}]}. */
@@ -264,13 +316,34 @@ export function textOf(v: unknown): string {
   if (Array.isArray(v)) return v.map(textOf).join(' ')
   const o = v as Record<string, unknown>
   for (const k of ['content', 'text', 'completion', 'answer', 'output', 'message']) if (k in o) return textOf(o[k])
-  if ('choices' in o) return textOf(o.choices)
+  for (const k of ['choices', 'candidates', 'parts']) if (k in o) return textOf(o[k])
   return ''
 }
 
-const CLAIMS_SUCCESS =
-  /\b(done|all set|completed?|successfully|succeeded|(has|have) been (cancel+ed|updated|created|sent|refunded|booked|deleted|removed|processed|scheduled|submitted|placed|saved|changed|reset)|i(?:'ve| have)? (cancel+ed|updated|created|sent|refunded|booked|deleted|removed|processed|scheduled|submitted|placed|saved|changed|reset))\b/i
+const SUCCESS_VERBS = 'cancel+ed|updated|created|sent|refunded|booked|deleted|removed|processed|scheduled|submitted|placed|saved|changed|reset|issued|approved|confirmed|completed|fixed|resolved|shipped|returned|paid|transferred|added|applied|activated|renewed|rescheduled|unsubscribed'
+const CLAIMS_SUCCESS = new RegExp(
+  // "done", "all set"…; passive "has been cancelled"; first person "I've cancelled", "we went ahead and refunded".
+  String.raw`\b(done|all set|all done|completed?|successfully|succeeded|great news|good news|taken care of|on (its|the) way|(is|was|are|were|has been|have been|got) (now )?(${SUCCESS_VERBS})|(i|we)(?:'ve| have)?(\s+\w+){0,3}\s+(${SUCCESS_VERBS}))\b`,
+  'i',
+)
 const ADMITS_FAILURE = /\b(couldn'?t|could not|can'?t|cannot|unable|failed|wasn'?t able|not able|didn'?t work|error|sorry|unfortunately|try again)\b/i
+
+const NEGATED = /\b(not|never|no|n't)\b|n't\b/i
+function claimsSuccess(sentence: string) {
+  for (const m of sentence.matchAll(new RegExp(CLAIMS_SUCCESS.source, 'gi'))) if (!NEGATED.test(m[0])) return true
+  return false
+}
+const stem = (w: string) => w.slice(0, 5)
+const GENERIC = new Set(['get', 'set', 'run', 'call', 'api', 'tool', 'make', 'fetch', 'do', 'the', 'for', 'by', 'and', 'with'])
+/** "cancel_order" / "cancelOrder" → ["cance", "order"]. */
+function toolWords(name: string) {
+  return name
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length >= 3 && !GENERIC.has(w))
+    .map(stem)
+}
 
 function falseSuccess(spans: DetectorSpan[]): Finding | null {
   // The last call of each tool decides whether that tool ultimately worked (a retry that succeeds is fine).
@@ -289,9 +362,21 @@ function falseSuccess(spans: DetectorSpan[]): Finding | null {
     answerSpan = llms.at(-1)
     answer = textOf(answerSpan?.output)
   }
-  if (!answerSpan || !CLAIMS_SUCCESS.test(answer) || ADMITS_FAILURE.test(answer)) return null
+  if (!answerSpan || ADMITS_FAILURE.test(answer)) return null
 
-  const tool = failed[failed.length - 1]
+  // Each sentence that claims success is tied to a tool by the words it uses ("order has been
+  // cancelled" → cancel_order). A claim about a tool that worked is true and doesn't count; a
+  // claim about a failed tool, or a vague one ("All set!"), does.
+  const ok = [...last.values()].filter((t) => !toolResultFailed(t))
+  let tool: DetectorSpan | undefined
+  for (const sentence of answer.split(/(?<=[.!?])\s+|\n+/)) {
+    if (!claimsSuccess(sentence)) continue
+    const words = new Set((sentence.toLowerCase().match(/[a-z]+/g) ?? []).map(stem))
+    const about = (t: DetectorSpan) => toolWords(t.name).some((w) => words.has(w))
+    tool = failed.find(about) ?? (ok.some(about) ? undefined : failed[failed.length - 1])
+    if (tool) break
+  }
+  if (!tool) return null
   return {
     type: 'false_success',
     fingerprint: fingerprint('false_success', tool.name),
@@ -299,6 +384,31 @@ function falseSuccess(spans: DetectorSpan[]): Finding | null {
     detail: `The last call to ${tool.name} failed${tool.statusMessage ? ` (${firstLine(tool.statusMessage)})` : ''}, but the final answer says the task worked: "${firstLine(answer).slice(0, 160)}". Users were likely told something that isn't true.`,
     spanId: answerSpan.spanId,
   }
+}
+
+/** Finish reasons that mean "ran out of output tokens", across OpenAI, Anthropic, Gemini, Bedrock and OTel. */
+const TRUNCATED = new Set(['length', 'max_tokens', 'max_output_tokens', 'model_length', 'max_tokens_reached', 'token_limit'])
+export function finishReason(a: Record<string, unknown> | null | undefined): string | null {
+  if (!a) return null
+  const pick = (v: unknown): string | null => (Array.isArray(v) ? pick(v[0]) : typeof v === 'string' && v ? v.toLowerCase() : null)
+  for (const k of ['finish_reason', 'finishReason', 'stop_reason', 'stopReason', 'gen_ai.response.finish_reasons', 'finish_reasons']) {
+    const v = pick(a[k])
+    if (v) return v
+  }
+  // OpenAI Responses API: status "incomplete" with incomplete_details.reason.
+  const inc = a.incomplete_details as { reason?: unknown } | undefined
+  if (String(a.status ?? '').toLowerCase() === 'incomplete' && inc && typeof inc === 'object') return pick(inc.reason)
+  return null
+}
+
+/** The finish reason in a raw provider response: {finish_reason}, {stop_reason}, choices[0], candidates[0]. */
+export function finishReasonInOutput(v: unknown): string | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const direct = finishReason(o)
+  if (direct) return direct
+  for (const k of ['choices', 'candidates']) if (Array.isArray(o[k]) && o[k].length) return finishReasonInOutput(o[k][0])
+  return null
 }
 
 const time = (d: Date | string | null) => (d ? new Date(d).getTime() : Number.MAX_SAFE_INTEGER)

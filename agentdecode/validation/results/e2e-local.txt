@@ -1,0 +1,8 @@
+Uploading 279 runs (3 per scenario) to http://localhost:3000 …
+
+Runs uploaded: 279 in 14 requests; upload p50 48 ms, max 172 ms
+Runs readable through the read API: 279/279 (requests throttled with 429 and retried: 1)
+Server findings identical to in-process detectors: 279/279
+Faulty runs whose problems showed up in the API: 174/174
+Time from upload response to problem visible in API: p50 7879 ms, p95 9316 ms, max 9369 ms
+One run at a time (no backlog), upload → problem visible: p50 3997 ms, max 4067 ms  [3878, 3965, 3974, 3995, 3997, 4010, 4021, 4067]
