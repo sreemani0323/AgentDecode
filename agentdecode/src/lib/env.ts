@@ -11,6 +11,18 @@ export const env = {
   get signupsEnabled() {
     return process.env.DISABLE_SIGNUPS !== 'true'
   },
+  /**
+   * Email-and-password sign-in. Passwords need email (to reset them and confirm addresses), so by
+   * default they're on only when email is set up, or when no Google/GitHub sign-in is configured
+   * (otherwise nobody could sign in). PASSWORD_LOGIN=true|false overrides.
+   */
+  get passwordAuth() {
+    const v = process.env.PASSWORD_LOGIN
+    if (v === 'true') return true
+    if (v === 'false') return false
+    const oauth = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) || !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET)
+    return !!process.env.RESEND_API_KEY || !oauth
+  },
   get cronSecret() {
     return process.env.CRON_SECRET ?? ''
   },

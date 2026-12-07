@@ -238,7 +238,8 @@ docker compose up -d        # app on :3000, Postgres 17 alongside`} />
             <li><code>RESEND_API_KEY</code>, <code>EMAIL_FROM</code>: email for alerts, invites and password resets.</li>
             <li><code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>: turn on &ldquo;Log in with Google&rdquo;. Create an OAuth client (type: web application) in Google Cloud with the redirect URI <code>{url}/api/auth/google/callback</code>. Free.</li>
             <li><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code>: turn on &ldquo;Log in with GitHub&rdquo;. Create an OAuth app on GitHub with the callback URL <code>{url}/api/auth/github/callback</code>. Free.</li>
-            <li><code>DISABLE_SIGNUPS=true</code>: only invited users can join.</li>
+            <li><code>PASSWORD_LOGIN</code>: email-and-password sign-in. By default it&rsquo;s on only when email is set up or no Google/GitHub sign-in is configured, since passwords can&rsquo;t be reset without email. Set <code>true</code> or <code>false</code> to choose.</li>
+            <li><code>DISABLE_SIGNUPS=true</code>: only invited users can join. Invited people can still create an account with Google or GitHub, as long as the provider&rsquo;s verified email matches the invite.</li>
             <li><code>CRON_SECRET</code>: protects <code>/api/cron/worker</code>, which serverless hosts call to process background jobs.</li>
           </ul>
           <h3>Serverless (Vercel)</h3>

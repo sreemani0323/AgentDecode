@@ -4,7 +4,7 @@ import { getDb } from '@/db'
 import { createSession, getUser } from '@/lib/auth'
 import { env } from '@/lib/env'
 import { log } from '@/lib/log'
-import { fetchProfile, isProvider, linkProvider, providerEnabled, signInWithProvider, type Pending } from '@/lib/oauth'
+import { fetchProfile, inviteAllowsSignup, isProvider, linkProvider, providerEnabled, signInWithProvider, type Pending } from '@/lib/oauth'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,7 +39,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
       const linked = await linkProvider(db, provider, profile, current.id)
       return NextResponse.redirect(new URL(`/app/account?${'error' in linked ? 'error=oauth_in_use' : `connected=${provider}`}`, env.appUrl))
     }
-    const result = await signInWithProvider(db, provider, profile)
+    const signupsOpen = env.signupsEnabled || (await inviteAllowsSignup(db, pending.next, profile.email))
+    const result = await signInWithProvider(db, provider, profile, signupsOpen)
     if ('error' in result) return fail(result.error === 'email' ? `${provider}_email` : 'signups_closed')
     await createSession(result.userId)
     return NextResponse.redirect(new URL(pending.next, env.appUrl))

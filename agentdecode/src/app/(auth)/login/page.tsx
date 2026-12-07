@@ -24,8 +24,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           {AUTH_ERRORS[error]}
         </p>
       )}
-      {!invite && <ProviderButtons github={env.github.enabled} google={env.google.enabled} next={next} verb="Log in" />}
-      <AuthForm mode="login" next={next} invite={invite} />
+      <ProviderButtons
+        github={env.github.enabled}
+        google={env.google.enabled}
+        next={invite ? `/invite/${invite}` : next}
+        verb="Log in"
+        divider={env.passwordAuth}
+      />
+      {env.passwordAuth && <AuthForm mode="login" next={next} invite={invite} />}
     </>
   )
 }

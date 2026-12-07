@@ -39,6 +39,7 @@ async function acceptInviteToken(userId: string, userEmail: string, token: strin
 }
 
 export async function signup(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!env.passwordAuth) return { error: 'Password sign-in is turned off on this server. Use Google or GitHub.' }
   const fields = { name: String(form.get('name') ?? ''), email: String(form.get('email') ?? '') }
   if (!env.signupsEnabled && !form.get('invite')) return { error: 'Sign-ups are closed on this server. Ask an admin for an invite.', fields }
   const rl = limiter('signup', 5, 5 / 600).take(await clientIp())
@@ -66,6 +67,7 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
 }
 
 export async function login(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!env.passwordAuth) return { error: 'Password sign-in is turned off on this server. Use Google or GitHub.' }
   const fields = { email: String(form.get('email') ?? '') }
   const parsed = z.object({ email, password: z.string().min(1, 'Enter your password') }).safeParse({ email: form.get('email'), password: form.get('password') })
   if (!parsed.success) return { error: parsed.error.issues[0].message, fields }
@@ -91,6 +93,7 @@ export async function logout() {
 }
 
 export async function requestPasswordReset(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!env.passwordAuth) return { error: 'Password sign-in is turned off on this server. Use Google or GitHub.' }
   const parsed = email.safeParse(form.get('email'))
   if (!parsed.success) return { error: parsed.error.issues[0].message }
   const rl = limiter('reset', 5, 5 / 900).take(await clientIp())
@@ -108,6 +111,7 @@ export async function requestPasswordReset(_prev: FormState, form: FormData): Pr
 }
 
 export async function resetPassword(_prev: FormState, form: FormData): Promise<FormState> {
+  if (!env.passwordAuth) return { error: 'Password sign-in is turned off on this server. Use Google or GitHub.' }
   const token = String(form.get('token') ?? '')
   const parsed = password.safeParse(form.get('password'))
   if (!parsed.success) return { error: parsed.error.issues[0].message }

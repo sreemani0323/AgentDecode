@@ -9,6 +9,7 @@ import { authSessions, memberships, users, workspaces } from '@/db/schema'
 import { currentSessionHash, destroySession, requireUser } from '@/lib/auth'
 import { hashPassword, verifyPassword } from '@/lib/crypto'
 import { invalidateKeyCache } from '@/lib/ingest/http'
+import { env } from '@/lib/env'
 import { passwordSchema } from '@/lib/password'
 import { sendVerification } from '@/lib/email-verification'
 import { limiter } from '@/lib/rate-limit'
@@ -27,6 +28,7 @@ export async function updateName(_prev: AccountState, form: FormData): Promise<A
 
 /** Change (or, for GitHub-only accounts, set) the password. Signs out every other session. */
 export async function changePassword(_prev: AccountState, form: FormData): Promise<AccountState> {
+  if (!env.passwordAuth) return { error: 'Password sign-in is turned off on this server.' }
   const user = await requireUser()
   const db = await getDb()
   const row = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { passwordHash: true } })
@@ -110,8 +112,8 @@ export async function disconnectProvider(provider: 'github' | 'google'): Promise
   const db = await getDb()
   const row = await db.query.users.findFirst({ where: eq(users.id, me.id), columns: { passwordHash: true, githubId: true, googleId: true } })
   if (!row) return { error: 'Account not found.' }
-  const remaining = [row.passwordHash, provider === 'github' ? row.googleId : row.githubId].filter(Boolean).length
-  if (remaining === 0) return { error: 'This is your only way to sign in. Set a password first, then disconnect it.' }
+  const remaining = [env.passwordAuth ? row.passwordHash : null, provider === 'github' ? row.googleId : row.githubId].filter(Boolean).length
+  if (remaining === 0) return { error: env.passwordAuth ? 'This is your only way to sign in. Set a password first, then disconnect it.' : 'This is your only way to sign in. Connect the other provider first, then disconnect this one.' }
   await db.update(users).set(provider === 'github' ? { githubId: null } : { googleId: null }).where(eq(users.id, me.id))
   revalidatePath('/app/account')
   return { ok: `${provider === 'github' ? 'GitHub' : 'Google'} disconnected.` }

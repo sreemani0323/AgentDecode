@@ -1,10 +1,10 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, gt, isNull, sql } from 'drizzle-orm'
 import type { DB } from '@/db'
-import { authSessions, users } from '@/db/schema'
+import { authSessions, invites, users } from '@/db/schema'
 import { provisionAccount } from './accounts'
-import { randomToken } from './crypto'
+import { randomToken, sha256 } from './crypto'
 import { env } from './env'
 
 /**
@@ -176,4 +176,18 @@ export async function signInWithProvider(db: DB, p: Provider, profile: ProviderP
     emailVerified: true,
   })
   return { userId: user.id, created: true }
+}
+
+/**
+ * Whether a sign-in may create an account while sign-ups are closed: only when it is returning to
+ * a valid invite page (`/invite/<token>`) and the invite was sent to this verified address.
+ */
+export async function inviteAllowsSignup(db: DB, next: string, email: string | null): Promise<boolean> {
+  const m = /^\/invite\/([A-Za-z0-9_-]+)$/.exec(next)
+  if (!m || !email) return false
+  const invite = await db.query.invites.findFirst({
+    where: and(eq(invites.tokenHash, sha256(m[1])), isNull(invites.acceptedAt), gt(invites.expiresAt, new Date())),
+    columns: { email: true },
+  })
+  return !!invite && invite.email.toLowerCase() === email
 }

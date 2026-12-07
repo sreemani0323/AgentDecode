@@ -22,10 +22,15 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
     <>
       <h1 className="text-[25px] font-bold">Create your account</h1>
       <p className="text-muted mt-1 mb-7">
-        Free, no card needed. Already have one? <Link className="link" href={`/login${invite ? `?invite=${invite}` : ''}`}>Log in</Link>
+        Free, no card needed. Takes one click. Already have one? <Link className="link" href={`/login${invite ? `?invite=${invite}` : ''}`}>Log in</Link>
       </p>
-      {!invite && <ProviderButtons github={env.github.enabled} google={env.google.enabled} verb="Sign up" />}
-      <AuthForm mode="signup" invite={invite} email={email} />
+      <ProviderButtons github={env.github.enabled} google={env.google.enabled} next={invite ? `/invite/${invite}` : undefined} verb="Sign up" divider={env.passwordAuth} />
+      {env.passwordAuth && <AuthForm mode="signup" invite={invite} email={email} />}
+      {!env.passwordAuth && (
+        <p className="hint mt-4">
+          We only see your name and the email address {env.google.enabled && env.github.enabled ? 'Google or GitHub' : env.google.enabled ? 'Google' : 'GitHub'} has verified. No access to your repositories, contacts or files.
+        </p>
+      )}
       <p className="hint mt-5">
         By creating an account you agree that your agent data is handled as described on the <Link href="/security" className="link">security and data page</Link>.
       </p>

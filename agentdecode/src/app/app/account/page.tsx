@@ -64,16 +64,18 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 {me.email}{' '}
                 {row?.emailVerifiedAt ? <span className="text-[13px] font-semibold text-ok">Confirmed</span> : <span className="text-[13px] text-muted">Not confirmed yet</span>}
               </span>
-              {!row?.emailVerifiedAt && (
+              {!row?.emailVerifiedAt && env.email.resendKey && (
                 <ActionButton action={resendVerification} className="btn-secondary btn-sm" pendingText="Sending…">
                   Send confirmation link
                 </ActionButton>
               )}
             </li>
-            <li className="flex flex-wrap items-center gap-3 py-3">
-              <span className="w-24 text-muted">Password</span>
-              <span className="flex-1">{me.hasPassword ? 'Set' : 'Not set'}</span>
-            </li>
+            {env.passwordAuth && (
+              <li className="flex flex-wrap items-center gap-3 py-3">
+                <span className="w-24 text-muted">Password</span>
+                <span className="flex-1">{me.hasPassword ? 'Set' : 'Not set'}</span>
+              </li>
+            )}
             {(['google', 'github'] as const).map((p) => {
               const on = p === 'google' ? !!row?.googleId : !!row?.githubId
               const name = p === 'google' ? 'Google' : 'GitHub'
@@ -98,8 +100,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               )
             })}
           </ul>
-          <h3 className="font-bold mb-3">{me.hasPassword ? 'Change password' : 'Set a password'}</h3>
-          <PasswordForm hasPassword={me.hasPassword} />
+          {env.passwordAuth && (
+            <>
+              <h3 className="font-bold mb-3">{me.hasPassword ? 'Change password' : 'Set a password'}</h3>
+              <PasswordForm hasPassword={me.hasPassword} />
+            </>
+          )}
         </section>
 
         <section className="panel" aria-labelledby="sessions-h">

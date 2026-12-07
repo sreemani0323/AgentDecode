@@ -95,7 +95,20 @@ const GoogleMark = () => (
  * "Continue with …" buttons for the providers this server has configured. Same weight as each
  * other (secondary), so neither looks like the recommended choice; email stays the primary form.
  */
-export function ProviderButtons({ github, google, next, verb }: { github: boolean; google: boolean; next?: string; verb: 'Log in' | 'Sign up' }) {
+export function ProviderButtons({
+  github,
+  google,
+  next,
+  verb,
+  divider = true,
+}: {
+  github: boolean
+  google: boolean
+  next?: string
+  verb: 'Log in' | 'Sign up'
+  /** Show "or with email" below, when the password form follows. */
+  divider?: boolean
+}) {
   if (!github && !google) return null
   const q = next ? `?next=${encodeURIComponent(next)}` : ''
   return (
@@ -114,11 +127,13 @@ export function ProviderButtons({ github, google, next, verb }: { github: boolea
           </a>
         )}
       </div>
-      <div className="my-5 flex items-center gap-3 text-[13px] text-muted">
-        <span className="h-px flex-1 bg-line" />
-        or with email
-        <span className="h-px flex-1 bg-line" />
-      </div>
+      {divider && (
+        <div className="my-5 flex items-center gap-3 text-[13px] text-muted">
+          <span className="h-px flex-1 bg-line" />
+          or with email
+          <span className="h-px flex-1 bg-line" />
+        </div>
+      )}
     </>
   )
 }

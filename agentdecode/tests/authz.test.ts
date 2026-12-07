@@ -284,6 +284,38 @@ describe('sign-in with Google or GitHub', () => {
   })
 })
 
+describe('invites and sign-in settings', () => {
+  it('lets an invited address create an account while sign-ups are closed, and nobody else', async () => {
+    const owner = await signUp('Rae')
+    const token = 'invitetoken' + n
+    await db.insert(S.invites).values({ workspaceId: owner.workspaceId, email: 'Invited@Example.test', role: 'member', tokenHash: sha256(token), invitedBy: owner.user.id, expiresAt: new Date(Date.now() + 60_000) })
+    expect(await oauth.inviteAllowsSignup(db, `/invite/${token}`, 'invited@example.test')).toBe(true)
+    expect(await oauth.inviteAllowsSignup(db, `/invite/${token}`, 'someone-else@example.test')).toBe(false)
+    expect(await oauth.inviteAllowsSignup(db, '/app', 'invited@example.test')).toBe(false)
+    expect(await oauth.inviteAllowsSignup(db, '/invite/wrong', 'invited@example.test')).toBe(false)
+  })
+
+  it('turns password sign-in off when Google or GitHub is set up and email is not', async () => {
+    const { env } = await import('@/lib/env')
+    const saved = { ...process.env }
+    try {
+      delete process.env.RESEND_API_KEY
+      delete process.env.PASSWORD_LOGIN
+      delete process.env.GOOGLE_CLIENT_ID
+      delete process.env.GITHUB_CLIENT_ID
+      expect(env.passwordAuth).toBe(true) // nothing else configured: passwords must stay on
+      process.env.GOOGLE_CLIENT_ID = 'x'
+      process.env.GOOGLE_CLIENT_SECRET = 'y'
+      expect(env.passwordAuth).toBe(false)
+      expect((await authActions.login(undefined, form({ email: 'a@example.test', password: 'whatever123' })))?.error).toMatch(/turned off/)
+      process.env.PASSWORD_LOGIN = 'true'
+      expect(env.passwordAuth).toBe(true)
+    } finally {
+      process.env = saved
+    }
+  })
+})
+
 describe('email confirmation', () => {
   it('confirms once, then the link stops working', async () => {
     const a = await signUp('Quin')
