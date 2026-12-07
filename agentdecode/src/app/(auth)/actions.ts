@@ -1,26 +1,21 @@
 'use server'
 
 import { and, eq, gt, isNull, sql } from 'drizzle-orm'
-import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { getDb } from '@/db'
 import { authSessions, invites, memberships, passwordResets, projects, users, workspaces } from '@/db/schema'
-import { createSession, destroySession } from '@/lib/auth'
+import { provisionAccount } from '@/lib/accounts'
+import { clientIp, createSession, destroySession } from '@/lib/auth'
 import { hashPassword, randomToken, sha256, verifyPassword } from '@/lib/crypto'
 import { env } from '@/lib/env'
 import { sendEmail } from '@/lib/notify'
+import { passwordSchema as password } from '@/lib/password'
 import { limiter } from '@/lib/rate-limit'
 
 export type FormState = { error?: string; ok?: string; fields?: Record<string, string> } | undefined
 
 const email = z.string().trim().toLowerCase().email('Enter a valid email address').max(254)
-const password = z.string().min(8, 'Use at least 8 characters').max(200)
-
-async function clientIp() {
-  const h = await headers()
-  return h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'local'
-}
 
 function safeNext(next: FormDataEntryValue | null): string {
   const n = typeof next === 'string' ? next : ''
@@ -59,13 +54,7 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
   if (existing) return { error: 'An account with this email already exists. Log in instead.', fields }
 
   const passwordHash = await hashPassword(pw)
-  const user = await db.transaction(async (tx) => {
-    const [u] = await tx.insert(users).values({ email: mail, name, passwordHash }).returning()
-    const [ws] = await tx.insert(workspaces).values({ name: `${name.split(' ')[0]}'s workspace` }).returning()
-    await tx.insert(memberships).values({ workspaceId: ws.id, userId: u.id, role: 'owner' })
-    await tx.insert(projects).values({ workspaceId: ws.id, name: 'My agent' })
-    return u
-  })
+  const user = await provisionAccount(db, { email: mail, name, passwordHash })
 
   const invite = form.get('invite')
   if (typeof invite === 'string' && invite) await acceptInviteToken(user.id, mail, invite)

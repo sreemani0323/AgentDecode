@@ -25,16 +25,16 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     <div className="min-h-dvh flex flex-col">
       <header className="px-6 py-5"><Wordmark /></header>
       <main className="flex-1 flex justify-center px-4 pt-[10vh]">
-        <div className="w-full max-w-sm">
+        <div className="w-full max-w-md">
           {!row ? (
             <>
-              <h1 className="text-xl font-semibold">This invite can&apos;t be used</h1>
-              <p className="text-sm text-muted mt-2">It may have expired, been revoked, or already been accepted. Ask for a new invite.</p>
+              <h1 className="text-[25px] leading-tight font-bold">This invite link no longer works</h1>
+              <p className="text-muted mt-2">Invite links work once and expire after 7 days, and the person who sent it can cancel it. Ask them to send a new one.</p>
             </>
           ) : (
             <>
-              <h1 className="text-xl font-semibold">Join {row.workspace}</h1>
-              <p className="text-sm text-muted mt-2">This invite is for <span className="text-ink">{row.email}</span>.</p>
+              <h1 className="text-[25px] leading-tight font-bold">Join {row.workspace} on AgentDecode</h1>
+              <p className="text-muted mt-2">This invite is for <strong className="text-ink">{row.email}</strong>. You&rsquo;ll see the workspace&rsquo;s projects: the runs its agents recorded and the problems found in them.</p>
               <div className="mt-6">
                 {user ? (
                   <ActionButton action={acceptInvite.bind(null, token)} className="btn-primary" pendingText="Joining…">

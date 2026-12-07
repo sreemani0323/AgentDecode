@@ -6,11 +6,11 @@ import { alertEvents, alertRules, apiKeys, invites, issueEvents, issues, members
 export async function listUserProjects(userId: string) {
   const db = await getDb()
   return db
-    .select({ id: projects.id, name: projects.name, workspaceId: projects.workspaceId, workspaceName: workspaces.name, createdAt: projects.createdAt })
+    .select({ id: projects.id, name: projects.name, workspaceId: projects.workspaceId, workspaceName: workspaces.name, isExample: projects.isExample, createdAt: projects.createdAt })
     .from(projects)
     .innerJoin(memberships, and(eq(memberships.workspaceId, projects.workspaceId), eq(memberships.userId, userId)))
     .innerJoin(workspaces, eq(workspaces.id, projects.workspaceId))
-    .orderBy(asc(workspaces.name), asc(projects.createdAt))
+    .orderBy(asc(workspaces.name), asc(projects.isExample), asc(projects.createdAt))
 }
 
 export async function listUserWorkspaces(userId: string) {
@@ -81,6 +81,10 @@ export async function overview(projectId: string, range: Range) {
     .limit(5)
 
   const anyTrace = await db.select({ id: traces.id }).from(traces).where(eq(traces.projectId, projectId)).limit(1)
+  const [openCount] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(issues)
+    .where(and(eq(issues.projectId, projectId), eq(issues.status, 'open'), gte(issues.lastSeenAt, since)))
 
   return {
     hasData: anyTrace.length > 0,
@@ -90,6 +94,7 @@ export async function overview(projectId: string, range: Range) {
     bucket,
     models: models.rows.map((m) => ({ ...m, cost: Number(m.cost), tokens: Number(m.tokens), p50: m.p50 == null ? null : Number(m.p50) })),
     topIssues,
+    openIssues: openCount?.n ?? 0,
   }
 }
 
@@ -98,6 +103,7 @@ function normalizeTotals(r?: { runs: number; errors: number; cost: number; token
   return {
     runs,
     errors: Number(r?.errors ?? 0),
+    withIssues: Number(r?.with_issues ?? 0),
     errorRate: runs ? (Number(r?.errors ?? 0) / runs) * 100 : 0,
     flaggedRate: runs ? (Number(r?.with_issues ?? 0) / runs) * 100 : 0,
     cost: Number(r?.cost ?? 0),

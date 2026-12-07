@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { CodeBlock } from '@/components/client'
+import { SiteFooter, GITHUB } from '@/components/site'
 import { Wordmark } from '@/components/ui'
 import { env } from '@/lib/env'
 
@@ -9,14 +10,17 @@ export const metadata = { title: 'Docs', description: 'Send traces from your AI 
 
 const TOC = [
   ['quickstart', 'Quickstart'],
+  ['test-run', 'Send a test run'],
   ['python', 'Python SDK'],
   ['typescript', 'TypeScript SDK'],
   ['opentelemetry', 'OpenTelemetry'],
   ['rest-api', 'REST API'],
   ['concepts', 'Traces, spans and issues'],
   ['detectors', 'What gets flagged'],
+  ['data', 'Your data'],
   ['alerts', 'Alerts'],
   ['self-hosting', 'Self-hosting'],
+  ['accounts', 'Accounts and sign-in'],
 ] as const
 
 export default function Docs() {
@@ -27,22 +31,22 @@ export default function Docs() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Wordmark />
-            <span className="text-faint">/</span>
-            <span className="text-sm text-muted">Docs</span>
+            <span className="text-faint" aria-hidden="true">/</span>
+            <span className="text-[14px] text-muted">Docs</span>
           </div>
-          <Link href="/app" className="btn-primary">Dashboard</Link>
+          <Link href="/app" className="btn-secondary">Open dashboard</Link>
         </div>
       </header>
       <div className="mx-auto max-w-6xl px-4 sm:px-6 grid gap-10 lg:grid-cols-[200px_minmax(0,1fr)]">
         <nav aria-label="On this page" className="hidden lg:block">
-          <ul className="sticky top-20 py-10 space-y-1 text-sm">
+          <ul className="sticky top-20 py-10 space-y-0.5 text-[14px]">
             {TOC.map(([id, label]) => (
               <li key={id}><a href={`#${id}`} className="block py-1 text-muted hover:text-ink">{label}</a></li>
             ))}
           </ul>
         </nav>
         <article className="prose-doc max-w-[72ch] py-10 pb-24">
-          <h1 className="text-3xl font-semibold tracking-tight">AgentDecode docs</h1>
+          <h1 className="text-[32px] leading-tight font-bold">AgentDecode docs</h1>
           <p>
             AgentDecode records what your AI agent does on every run (each LLM call, tool call and retrieval), flags the runs that went wrong,
             and groups the problems into issues you can fix. This page covers everything you need to send data and run it yourself.
@@ -50,11 +54,23 @@ export default function Docs() {
 
           <h2 id="quickstart">Quickstart</h2>
           <ol className="list-decimal pl-5 space-y-1 my-3">
-            <li><Link href="/signup">Create an account</Link>. You get a workspace and a first project.</li>
-            <li>On the project overview, create an API key. Keys start with <code>adk_</code> and are shown once.</li>
-            <li>Instrument your agent with one of the options below and run it. Traces appear within a few seconds.</li>
+            <li><Link href="/signup">Create an account</Link>. You get a workspace and an empty project.</li>
+            <li>On the project&rsquo;s overview, create an API key. Keys start with <code>adk_</code> and are shown once.</li>
+            <li>Send one test run with the command below to check the key and the connection. The overview page shows &ldquo;Connected&rdquo; when it arrives.</li>
+            <li>Add the SDK to your agent (Python, TypeScript or OpenTelemetry, below) and run it. Runs appear within a few seconds.</li>
           </ol>
-          <p>Every option sends to the same server: <code>{url}</code>.</p>
+          <p>Every option sends to the same server: <code>{url}</code>. Want to see it work before touching your own code? The <a href={`${GITHUB}/tree/main/examples`}>examples folder</a> has small real agents that loop, cut off and fail on purpose.</p>
+
+          <h2 id="test-run">Send a test run</h2>
+          <p>One request, no SDK. It records a run with a single step, so you can confirm the key works before changing any code.</p>
+          <CodeBlock
+            lang="shell"
+            code={`curl -X POST ${url}/api/v1/traces \\
+  -H "Authorization: Bearer adk_…" \\
+  -H "Content-Type: application/json" \\
+  -d '{"spans":[{"trace_id":"hello-1","span_id":"s1","name":"hello from curl","kind":"agent","duration_ms":120,"input":"ping","output":"pong"}]}'`}
+          />
+          <p>A <code>202</code> response means it was accepted. A <code>401</code> means the key is wrong or revoked.</p>
 
           <h2 id="python">Python SDK</h2>
           <CodeBlock lang="shell" code="pip install agentdecode" />
@@ -80,7 +96,8 @@ def support_agent(message: str) -> str:
     )
     return reply.choices[0].message.content
 
-with ad.trace_context(session_id="conv_42", user_id="user_7", tags=["prod"]):
+# Optional: start the run yourself to attach a conversation id, user id and tags.
+with ad.trace("support-request", session_id="conv_42", user_id="user_7", tags=["prod"]):
     support_agent("Where is my order?")`}
           />
           <p>Spans are batched and sent in a background thread, retried with backoff, and flushed when the process exits. In short-lived scripts or serverless handlers call <code>ad.flush()</code> before returning.</p>
@@ -118,7 +135,8 @@ export const supportAgent = ad.observe('support-agent', { kind: 'agent' }, async
   return res.choices[0].message.content
 })
 
-await ad.withTrace({ sessionId: 'conv_42', userId: 'user_7' }, () => supportAgent('Where is my order?'))
+// Optional: start the run yourself to attach a conversation id, user id and tags.
+await ad.trace({ name: 'support-request', sessionId: 'conv_42', userId: 'user_7', tags: ['prod'] }, () => supportAgent('Where is my order?'))
 await ad.flush()   // in serverless handlers, before returning`}
           />
           <p>Context propagates with <code>AsyncLocalStorage</code>, so nested <code>observe</code> and <code>span</code> calls attach to the right parent without passing anything around. Works in Node 18+, Bun and Deno.</p>
@@ -149,8 +167,8 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
     "kind": "agent",                   // agent | llm | tool | retrieval | chain | other
     "status": "ok",                    // ok | error
     "status_message": null,            // the error message when status is "error"
-    "start_time": "2026-12-07T10:00:00.000Z",   // ISO 8601, or epoch s / ms / µs / ns
-    "end_time": "2026-12-07T10:00:02.310Z",
+    "start_time": "2026-12-07T10:00:00.000Z",   // ISO 8601, or epoch s / ms / µs / ns. Optional: defaults to now
+    "end_time": "2026-12-07T10:00:02.310Z",     // or "duration_ms": 2310 instead
     "model": "gpt-4o-mini",            // LLM spans
     "input": [{"role": "user", "content": "Where is my order?"}],
     "output": {"role": "assistant", "content": "It ships Thursday."},
@@ -191,7 +209,17 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
             <li><strong>Runaway run</strong>: more than 250 steps in one run.</li>
             <li><strong>Low quality</strong>: with the LLM judge on, a run scored below 0.5.</li>
           </ul>
-          <p>All thresholds are per project, under Settings. AI diagnosis and the LLM judge need an AI provider key on the server (see below).</p>
+          <p>These are the defaults. Each project can change them under Setup and settings. AI diagnosis and the LLM judge need an AI provider key on the server (see below); without one, everything else still works.</p>
+
+          <h2 id="data">Your data</h2>
+          <ul>
+            <li>Runs contain whatever your agent sends: prompts, answers, tool inputs and outputs. Don&rsquo;t send secrets; redact them in your code before they reach the SDK.</li>
+            <li>Runs are deleted after the project&rsquo;s retention period (30 days by default, up to 365).</li>
+            <li>Nothing leaves the server unless you turn it on: AI diagnosis and the judge send a run to the AI provider you configure; alerts send a summary to the email or webhook you set.</li>
+            <li>There are no analytics scripts, trackers or third-party cookies. The only cookie is your sign-in session.</li>
+            <li>Deleting a project deletes its runs, issues, alerts and keys. Deleting your account deletes every workspace you are the only member of.</li>
+          </ul>
+          <p>More detail, with links to the code that does each thing, is on the <Link href="/security">security page</Link>.</p>
 
           <h2 id="alerts">Alerts</h2>
           <p>Alerts watch failure rate, p95 run time, spend over a window, or new and returning issues. They go to email (via Resend) or to any HTTPS webhook. Slack and Discord incoming webhooks display the message as-is. Each rule waits an hour after firing before it fires again, and rate alerts need at least 5 runs in the window.</p>
@@ -208,6 +236,7 @@ docker compose up -d        # app on :3000, Postgres 17 alongside`} />
             <li><code>APP_URL</code>: the public URL, used in emails, alerts and snippets.</li>
             <li><code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code> (+ optional <code>OPENAI_BASE_URL</code> for Groq, OpenRouter, Ollama…) and <code>AI_MODEL</code>: turn on AI diagnosis and the LLM judge.</li>
             <li><code>RESEND_API_KEY</code>, <code>EMAIL_FROM</code>: email for alerts, invites and password resets.</li>
+            <li><code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code>: turn on &ldquo;Continue with GitHub&rdquo;. Create an OAuth app on GitHub with the callback URL <code>{url}/api/auth/github/callback</code>.</li>
             <li><code>DISABLE_SIGNUPS=true</code>: only invited users can join.</li>
             <li><code>CRON_SECRET</code>: protects <code>/api/cron/worker</code>, which serverless hosts call to process background jobs.</li>
           </ul>
@@ -217,8 +246,17 @@ docker compose up -d        # app on :3000, Postgres 17 alongside`} />
             Set <code>CRON_SECRET</code> and keep the cron entry in <code>vercel.json</code>; on plans without minute-level cron, call
             <code>{` ${url}/api/cron/worker`}</code> every minute from any scheduler with <code>Authorization: Bearer $CRON_SECRET</code>.
           </p>
+
+          <h2 id="accounts">Accounts and sign-in</h2>
+          <ul>
+            <li>Sign in with email and password (at least 10 characters; common passwords are refused) or with GitHub when it&rsquo;s configured. A GitHub sign-in with the same verified email joins the existing account.</li>
+            <li>Sessions last 30 days and are stored server-side, so signing out ends them everywhere they&rsquo;re used. Account settings lists your signed-in devices and can sign them out.</li>
+            <li>Sign-in attempts are limited to 10 per 15 minutes for each email and network address. After that, one more attempt is allowed every 90 seconds.</li>
+            <li>Without email configured, an admin can create a password reset link from the server: <code>npm run reset-link -- someone@example.com</code></li>
+          </ul>
         </article>
       </div>
+      <SiteFooter />
     </div>
   )
 }

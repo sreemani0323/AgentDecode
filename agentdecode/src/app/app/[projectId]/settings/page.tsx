@@ -1,43 +1,59 @@
 import { ActionButton, CopyButton } from '@/components/client'
 import { CreateKeyForm, SnippetTabs } from '@/components/connect'
-import { PageHeader } from '@/components/ui'
+import { ExampleBadge, PageHeader } from '@/components/ui'
 import { aiEnabled } from '@/lib/ai'
 import { requireProject } from '@/lib/auth'
 import { DEFAULTS } from '@/lib/detectors'
 import { env } from '@/lib/env'
 import { fmtRelative } from '@/lib/format'
 import { listKeys } from '@/lib/queries'
-import { loadSampleData, revokeApiKey } from '../../actions'
+import { openExampleProject, revokeApiKey } from '../../actions'
 import { DeleteProjectForm, ProjectSettingsForm } from './forms'
 
-export const metadata = { title: 'Settings' }
+export const metadata = { title: 'Setup and settings' }
 
+/*
+ * Ordered by how often people need each part: connecting (keys, snippets) first, tuning next,
+ * deleting last and set apart. Destructive controls are red and ask first; nothing else is red.
+ */
 export default async function SettingsPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params
   const { project, role } = await requireProject(projectId)
   const keys = await listKeys(projectId)
   const canAdmin = role !== 'member'
+  const live = keys.filter((k) => !k.revokedAt)
 
   return (
     <>
-      <PageHeader title="Settings" description={project.name} />
+      <PageHeader title="Setup and settings" description={<>Everything for the project <strong className="text-ink">{project.name}</strong>. {project.isExample && <ExampleBadge />}</>} />
       <div className="space-y-6 max-w-3xl">
         <section className="panel p-5" aria-labelledby="keys-h">
-          <h2 id="keys-h" className="font-medium">API keys</h2>
-          <p className="text-sm text-muted mt-1 mb-4">Keys let your agent send traces to this project. Revoked keys stop working within 30 seconds.</p>
+          <h2 id="keys-h" className="text-[17px] font-bold">API keys</h2>
+          <p className="text-muted mt-1 mb-4 max-w-measure">
+            A key lets your agent send runs to this project and nothing else: it can&rsquo;t read data or reach other projects. We store only a hash, so a key is shown once when you create it. Revoked keys stop working within 30 seconds.
+          </p>
           {keys.length > 0 && (
-            <div className="overflow-x-auto mb-4 rounded border border-line">
+            <div className="overflow-x-auto mb-5 rounded-md border border-line">
               <table className="table-base">
-                <thead><tr><th>Name</th><th>Key</th><th>Last used</th><th /></tr></thead>
+                <thead><tr><th>Name</th><th>Starts with</th><th>Last used</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {keys.map((k) => (
-                    <tr key={k.id} className={k.revokedAt ? 'text-faint' : undefined}>
-                      <td>{k.name}</td>
-                      <td className="font-mono text-xs">{k.prefix}…</td>
-                      <td className="text-xs">{k.revokedAt ? `Revoked ${fmtRelative(k.revokedAt)}` : k.lastUsedAt ? fmtRelative(k.lastUsedAt) : 'Never'}</td>
+                    <tr key={k.id} className={k.revokedAt ? 'text-muted' : undefined}>
+                      <td className="font-semibold">{k.name}</td>
+                      <td className="font-mono text-[13px]">{k.prefix}</td>
+                      <td className="text-[13px]">{k.revokedAt ? `Revoked ${fmtRelative(k.revokedAt)}` : k.lastUsedAt ? fmtRelative(k.lastUsedAt) : 'Not used yet'}</td>
                       <td className="text-right">
                         {!k.revokedAt && (
-                          <ActionButton action={revokeApiKey.bind(null, projectId, k.id)} className="btn-ghost text-err h-7" confirm={`Revoke "${k.name}"? Agents using it will stop sending traces.`} showResult={false}>
+                          <ActionButton
+                            action={revokeApiKey.bind(null, projectId, k.id)}
+                            className="btn-danger-quiet btn-sm"
+                            pendingText="Revoking…"
+                            confirm={{
+                              title: `Revoke the key “${k.name}”?`,
+                              body: `Anything using it stops sending runs within 30 seconds.${live.length === 1 ? ' It is this project’s only working key.' : ''} This can’t be undone; you can create a new key afterwards.`,
+                              action: 'Revoke key',
+                            }}
+                          >
                             Revoke
                           </ActionButton>
                         )}
@@ -52,18 +68,18 @@ export default async function SettingsPage({ params }: { params: Promise<{ proje
         </section>
 
         <section className="panel p-5" aria-labelledby="connect-h">
-          <h2 id="connect-h" className="font-medium">Send traces</h2>
-          <div className="mt-2 mb-4 flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted">Endpoint</span>
-            <code className="font-mono text-xs rounded border border-line bg-sunk px-2 py-1">{env.appUrl}</code>
-            <CopyButton value={env.appUrl} className="btn-ghost h-7 px-2 text-xs" />
+          <h2 id="connect-h" className="text-[17px] font-bold">Connect your agent</h2>
+          <div className="mt-2 mb-4 flex flex-wrap items-center gap-2">
+            <span className="text-muted">Server address</span>
+            <code className="font-mono text-[13px] rounded border border-line bg-sunk px-2 py-1">{env.appUrl}</code>
+            <CopyButton value={env.appUrl} className="btn-ghost btn-sm" />
           </div>
           <SnippetTabs appUrl={env.appUrl} apiKey="adk_your_api_key" />
         </section>
 
         <section className="panel p-5" aria-labelledby="detect-h">
-          <h2 id="detect-h" className="font-medium">Project and detection</h2>
-          <p className="text-sm text-muted mt-1 mb-4">Tune when a run counts as a problem. Changes apply to runs analyzed from now on.</p>
+          <h2 id="detect-h" className="text-[17px] font-bold">What counts as a problem</h2>
+          <p className="text-muted mt-1 mb-5 max-w-measure">These rules decide which runs are flagged. Changes apply to runs received from now on; past runs keep the result they got.</p>
           <ProjectSettingsForm
             projectId={projectId}
             canEdit={canAdmin}
@@ -80,16 +96,20 @@ export default async function SettingsPage({ params }: { params: Promise<{ proje
           />
         </section>
 
-        <section className="panel p-5" aria-labelledby="sample-h">
-          <h2 id="sample-h" className="font-medium">Sample data</h2>
-          <p className="text-sm text-muted mt-1 mb-3">Add 160 runs of a sample support agent to try features. They&apos;re tagged <code className="font-mono text-xs">demo</code>.</p>
-          <ActionButton action={loadSampleData.bind(null, projectId)} pendingText="Loading…">Load sample data</ActionButton>
-        </section>
+        {!project.isExample && (
+          <section className="panel p-5" aria-labelledby="example-h">
+            <h2 id="example-h" className="text-[17px] font-bold">Try it with example data</h2>
+            <p className="text-muted mt-1 mb-4 max-w-measure">
+              Opens a separate project filled with recorded runs of a sample support agent, including loops and failures. It&rsquo;s labeled as example data everywhere and never mixes with this project.
+            </p>
+            <ActionButton action={openExampleProject} pendingText="Opening…">Open example project</ActionButton>
+          </section>
+        )}
 
         {canAdmin && (
-          <section className="rounded-lg border border-err/30 p-5" aria-labelledby="danger-h">
-            <h2 id="danger-h" className="font-medium text-err">Delete project</h2>
-            <p className="text-sm text-muted mt-1 mb-3">Deletes every trace, issue, alert and API key in this project. This can&apos;t be undone.</p>
+          <section className="rounded-lg border border-danger/40 bg-panel p-5" aria-labelledby="danger-h">
+            <h2 id="danger-h" className="text-[17px] font-bold">Delete this project</h2>
+            <p className="text-muted mt-1 mb-4 max-w-measure">Deletes every run, issue, alert and API key in {project.name}. Agents using its keys will start getting errors. This can&rsquo;t be undone.</p>
             <DeleteProjectForm projectId={projectId} name={project.name} />
           </section>
         )}

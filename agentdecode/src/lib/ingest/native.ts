@@ -12,8 +12,11 @@ const spanSchema = z.object({
   kind: z.string().max(32).optional(),
   status: z.enum(['ok', 'error']).optional(),
   status_message: z.string().max(8192).nullish(),
-  start_time: time,
+  /** Optional: defaults to when the server received it (handy for quick tests). */
+  start_time: time.optional(),
   end_time: time.nullish(),
+  /** Alternative to end_time. Without start_time, the span is taken to have just finished. */
+  duration_ms: z.number().nonnegative().max(86_400_000).optional(),
   model: z.string().max(256).nullish(),
   provider: z.string().max(128).nullish(),
   input: z.unknown().optional(),
@@ -56,9 +59,10 @@ export function parseNativeBatch(body: unknown): { ok: true; batch: NormalizedBa
   }
   const spans: NormalizedSpan[] = []
   for (const [i, s] of parsed.data.spans.entries()) {
-    const startedAt = parseTime(s.start_time)
+    const now = Date.now()
+    const startedAt = s.start_time === undefined ? new Date(now - (s.duration_ms ?? 0)) : parseTime(s.start_time)
     if (!startedAt) return { ok: false, error: `spans.${i}.start_time: invalid timestamp` }
-    const endedAt = parseTime(s.end_time)
+    const endedAt = parseTime(s.end_time) ?? (s.duration_ms !== undefined ? new Date(startedAt.getTime() + s.duration_ms) : null)
     spans.push({
       traceId: s.trace_id,
       spanId: s.span_id,

@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from 'next'
-import { Instrument_Sans, JetBrains_Mono } from 'next/font/google'
+import { Atkinson_Hyperlegible_Mono, Atkinson_Hyperlegible_Next } from 'next/font/google'
+import { ToastProvider } from '@/components/client'
 import './globals.css'
 
-const sans = Instrument_Sans({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
-const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' })
+// Atkinson Hyperlegible: glyphs people confuse (I l 1, O 0) are drawn differently. Our users read IDs,
+// keys and error text under pressure, so legibility is the requirement. See DESIGN.md.
+const sans = Atkinson_Hyperlegible_Next({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
+const mono = Atkinson_Hyperlegible_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' })
 
 export const metadata: Metadata = {
   title: { default: 'AgentDecode: find out why your AI agent failed', template: '%s · AgentDecode' },
@@ -15,15 +18,17 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f3f5f7' },
-    { media: '(prefers-color-scheme: dark)', color: '#0d1218' },
+    { media: '(prefers-color-scheme: light)', color: '#f4f5f7' },
+    { media: '(prefers-color-scheme: dark)', color: '#121418' },
   ],
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
-      <body className="font-sans min-h-dvh">{children}</body>
+      <body className="font-sans min-h-dvh">
+        <ToastProvider>{children}</ToastProvider>
+      </body>
     </html>
   )
 }

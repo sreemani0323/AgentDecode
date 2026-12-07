@@ -26,10 +26,12 @@ export const users = pgTable(
     id: id(),
     email: text('email').notNull(),
     name: text('name').notNull().default(''),
-    passwordHash: text('password_hash').notNull(),
+    /** Null for accounts that only sign in with GitHub. */
+    passwordHash: text('password_hash'),
+    githubId: text('github_id'),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('users_email_idx').on(sql`lower(${t.email})`)],
+  (t) => [uniqueIndex('users_email_idx').on(sql`lower(${t.email})`), uniqueIndex('users_github_idx').on(t.githubId)],
 )
 
 /** Browser login sessions. The cookie holds a random token; only its SHA-256 is stored. */
@@ -37,13 +39,18 @@ export const authSessions = pgTable(
   'auth_sessions',
   {
     tokenHash: text('token_hash').primaryKey(),
+    /** Public handle for "sign out this device"; the token hash never leaves the server. */
+    id: uuid('id').notNull().defaultRandom(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     expiresAt: ts('expires_at').notNull(),
+    userAgent: text('user_agent'),
+    ip: text('ip'),
+    lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
     createdAt: createdAt(),
   },
-  (t) => [index('auth_sessions_user_idx').on(t.userId)],
+  (t) => [index('auth_sessions_user_idx').on(t.userId), uniqueIndex('auth_sessions_id_idx').on(t.id)],
 )
 
 export const passwordResets = pgTable('password_resets', {
@@ -122,6 +129,8 @@ export const projects = pgTable(
     name: text('name').notNull(),
     retentionDays: integer('retention_days').notNull().default(30),
     settings: jsonb('settings').$type<ProjectSettings>().notNull().default({}),
+    /** Holds generated example data, never real agent runs. Shown with an "Example data" label. */
+    isExample: boolean('is_example').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index('projects_workspace_idx').on(t.workspaceId)],

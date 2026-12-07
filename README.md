@@ -57,6 +57,12 @@ OTLP/HTTP accepts both JSON and protobuf, gzip or not. GenAI semantic convention
 
 You can also call the HTTP API directly: `POST /api/v1/traces` and `POST /api/v1/scores`. The in-app docs at `/docs` have the full reference.
 
+## See it work
+
+[`examples/`](examples/) has a support agent that sends real runs to your server. `python support_agent.py --offline --break loop` needs no LLM key and produces a run that AgentDecode flags as a loop. See [`examples/README.md`](examples/README.md).
+
+The UI's design decisions (color, type, timing, notifications) and the reasons for each are in [`agentdecode/DESIGN.md`](agentdecode/DESIGN.md).
+
 ## Run it
 
 ### Locally (no database setup)
@@ -114,6 +120,7 @@ agents ──SDK / OTLP──▶  POST /api/v1/traces, /api/otlp/v1/traces
 | `agentdecode/drizzle/` | SQL migrations |
 | `sdks/python/` | Python SDK (`agentdecode`): zero dependencies, sync, async and generators |
 | `sdks/typescript/` | TypeScript SDK (`@agentdecode/sdk`): zero dependencies, Node 18+ |
+| `examples/` | A real tool-calling agent you can break on purpose (loop, cut-off, error), with or without an LLM key |
 
 ## Development
 

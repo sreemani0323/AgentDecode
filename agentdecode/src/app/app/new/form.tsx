@@ -10,7 +10,7 @@ export function NewProjectForm({ workspaces }: { workspaces: { id: string; name:
     <form action={action} className="space-y-4">
       <div>
         <label className="label" htmlFor="name">Project name</label>
-        <input className="input" id="name" name="name" required maxLength={80} autoFocus />
+        <input className="input" id="name" name="name" required maxLength={80} autoFocus placeholder="Support bot (production)" />
       </div>
       {workspaces.length > 1 ? (
         <div>
@@ -24,7 +24,7 @@ export function NewProjectForm({ workspaces }: { workspaces: { id: string; name:
       ) : (
         <input type="hidden" name="workspaceId" value={workspaces[0]?.id} />
       )}
-      <FormMessage state={state} />
+      {state?.error && <FormMessage state={state} />}
       <Submit pendingText="Creating…">Create project</Submit>
     </form>
   )

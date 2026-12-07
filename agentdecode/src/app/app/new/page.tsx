@@ -11,8 +11,8 @@ export default async function NewProjectPage() {
   return (
     <Shell>
       <div className="max-w-md">
-        <h1 className="text-xl font-semibold tracking-tight">New project</h1>
-        <p className="text-sm text-muted mt-1 mb-6">Use one project per agent or environment, for example &ldquo;support-bot (prod)&rdquo;.</p>
+        <h1 className="text-[25px] leading-tight font-bold">New project</h1>
+        <p className="text-muted mt-1.5 mb-6">A project holds the runs of one agent in one environment, with its own API keys, rules and alerts. For example, &ldquo;Support bot (production)&rdquo; and &ldquo;Support bot (staging)&rdquo;.</p>
         <NewProjectForm workspaces={workspaces} />
       </div>
     </Shell>

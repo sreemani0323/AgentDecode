@@ -17,17 +17,19 @@ function textOf(content: unknown): string | null {
   return null
 }
 
+const ROLE: Record<string, string> = { user: 'User', assistant: 'Assistant', system: 'System prompt', tool: 'Tool result', function: 'Tool result' }
+
 /** Render an LLM/tool payload: chat transcripts as messages, strings as text, the rest as JSON. */
 export function Payload({ value }: { value: unknown }) {
-  if (value === null || value === undefined || value === '') return <p className="text-xs text-faint">Nothing recorded.</p>
+  if (value === null || value === undefined || value === '') return <p className="text-[14px] text-muted">Nothing recorded.</p>
 
   const truncated = value && typeof value === 'object' && (value as Record<string, unknown>)._truncated
   if (truncated) {
     const v = value as { _originalChars: number; preview: string }
     return (
       <div>
-        <p className="text-2xs text-warn mb-1">Truncated: original was {v._originalChars.toLocaleString()} characters.</p>
-        <pre className="whitespace-pre-wrap break-words font-mono text-xs bg-sunk rounded border border-line p-2.5">{v.preview}</pre>
+        <p className="text-[13px] text-muted mb-1.5">Shortened when stored. The original was {v._originalChars.toLocaleString()} characters.</p>
+        <pre className="whitespace-pre-wrap break-words font-mono text-[13px] bg-sunk rounded-md border border-line p-3">{v.preview}</pre>
       </div>
     )
   }
@@ -41,9 +43,9 @@ export function Payload({ value }: { value: unknown }) {
           const text = textOf(m.content ?? m.parts)
           const extra = m.tool_calls ? { tool_calls: m.tool_calls } : !text && (m.content ?? m.parts) ? m.content ?? m.parts : null
           return (
-            <li key={i} className={clsx('rounded border px-3 py-2', m.role === 'user' ? 'border-line bg-panel' : m.role === 'system' ? 'border-line bg-sunk' : 'border-line bg-sunk/50')}>
-              <div className="text-2xs font-medium text-muted">{m.role}{m.name ? ` · ${m.name}` : ''}</div>
-              {text ? <p className="mt-0.5 text-sm whitespace-pre-wrap break-words">{text}</p> : !extra && <p className="mt-0.5 text-xs text-faint">(empty)</p>}
+            <li key={i} className={clsx('rounded-md border border-line px-3 py-2.5', m.role === 'user' ? 'bg-panel' : 'bg-sunk/70')}>
+              <div className="text-[12px] font-semibold text-muted">{ROLE[m.role ?? ''] ?? m.role}{m.name ? ` (${m.name})` : ''}</div>
+              {text ? <p className="mt-0.5 text-[14px] whitespace-pre-wrap break-words">{text}</p> : !extra && <p className="mt-0.5 text-[13px] text-muted">Empty</p>}
               {extra != null && <Json value={extra} className="mt-1" />}
             </li>
           )
@@ -52,7 +54,7 @@ export function Payload({ value }: { value: unknown }) {
     )
   }
 
-  if (typeof value === 'string') return <p className="text-sm whitespace-pre-wrap break-words">{value}</p>
+  if (typeof value === 'string') return <p className="text-[14px] whitespace-pre-wrap break-words">{value}</p>
   return <Json value={value} />
 }
 
@@ -63,5 +65,5 @@ export function Json({ value, className }: { value: unknown; className?: string 
   } catch {
     text = String(value)
   }
-  return <pre className={clsx('whitespace-pre-wrap break-words font-mono text-xs bg-sunk rounded border border-line p-2.5', className)}>{text}</pre>
+  return <pre className={clsx('whitespace-pre-wrap break-words font-mono text-[13px] bg-sunk rounded-md border border-line p-3', className)}>{text}</pre>
 }

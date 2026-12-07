@@ -42,6 +42,17 @@ export const env = {
       return (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
     },
   },
+  github: {
+    get clientId() {
+      return process.env.GITHUB_CLIENT_ID ?? ''
+    },
+    get clientSecret() {
+      return process.env.GITHUB_CLIENT_SECRET ?? ''
+    },
+    get enabled() {
+      return !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET)
+    },
+  },
   email: {
     get resendKey() {
       return process.env.RESEND_API_KEY ?? ''

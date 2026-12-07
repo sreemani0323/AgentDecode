@@ -6,7 +6,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { IssueType, SpanKind } from '@/db/schema'
 import { fmtCost, fmtDuration, fmtNumber } from '@/lib/format'
 import { Payload } from './payload'
-import { IssueTypeTag, kindClass, KIND_LABEL } from './ui'
+import { Facts, IssueTypeTag, KIND_LABEL } from './ui'
 
 export interface ViewSpan {
   spanId: string
@@ -114,12 +114,12 @@ export function TraceView({ spans, findings, traceStart, traceEnd }: { spans: Vi
     }
   }
 
-  if (spans.length === 0) return <div className="panel p-6 text-sm text-muted">This trace has no spans yet.</div>
+  if (spans.length === 0) return <div className="panel p-6 text-muted">This run has no steps recorded yet. Steps appear as your agent sends them.</div>
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start">
       <div className="panel overflow-hidden">
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(120px,42%)] text-2xs text-faint border-b border-line px-3 py-1.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(120px,42%)] text-[12px] text-muted border-b border-line px-3 py-2">
           <span>Step</span>
           <span className="flex justify-between num">
             <span>0</span>
@@ -127,7 +127,7 @@ export function TraceView({ spans, findings, traceStart, traceEnd }: { spans: Vi
             <span>{fmtDuration(total)}</span>
           </span>
         </div>
-        <div role="tree" aria-label="Spans" tabIndex={0} onKeyDown={onKey} className="max-h-[70vh] overflow-y-auto focus:outline-none">
+        <div role="tree" aria-label="Steps in this run" tabIndex={0} onKeyDown={onKey} className="max-h-[70vh] overflow-y-auto focus:outline-none">
           {rows.map((n) => {
             const start = new Date(n.startedAt).getTime() - t0
             const dur = n.durationMs ?? (n.endedAt ? new Date(n.endedAt).getTime() - new Date(n.startedAt).getTime() : t1 - new Date(n.startedAt).getTime())
@@ -135,7 +135,6 @@ export function TraceView({ spans, findings, traceStart, traceEnd }: { spans: Vi
             const width = Math.max(0.6, (dur / total) * 100)
             const isSel = n.spanId === selected?.spanId
             const flagged = n.findings.length > 0
-            const k = kindClass(n.kind)
             return (
               <div
                 key={n.spanId}
@@ -144,16 +143,16 @@ export function TraceView({ spans, findings, traceStart, traceEnd }: { spans: Vi
                 aria-expanded={n.children.length ? !collapsed.has(n.spanId) : undefined}
                 onClick={() => select(n.spanId)}
                 className={clsx(
-                  'grid grid-cols-[minmax(0,1fr)_minmax(120px,42%)] items-center gap-2 px-3 h-8 cursor-pointer border-l-2',
-                  isSel ? 'bg-sunk border-l-ink' : 'border-l-transparent hover:bg-sunk/60',
+                  'grid grid-cols-[minmax(0,1fr)_minmax(120px,42%)] items-center gap-2 px-3 h-9 cursor-pointer border-l-[3px]',
+                  isSel ? 'bg-sunk border-l-focus' : 'border-l-transparent hover:bg-sunk/60',
                 )}
               >
-                <div className="flex items-center min-w-0 text-sm" style={{ paddingLeft: n.depth * 14 }}>
+                <div className="flex items-center min-w-0 text-[14px]" style={{ paddingLeft: n.depth * 14 }}>
                   {n.children.length ? (
                     <button
                       type="button"
                       aria-label={collapsed.has(n.spanId) ? 'Expand' : 'Collapse'}
-                      className="w-4 h-4 -ml-1 mr-1 text-faint hover:text-ink text-[10px] shrink-0"
+                      className="w-5 h-5 -ml-1 mr-0.5 text-muted hover:text-ink text-[11px] shrink-0"
                       onClick={(e) => {
                         e.stopPropagation()
                         setCollapsed((c) => {
@@ -167,19 +166,19 @@ export function TraceView({ spans, findings, traceStart, traceEnd }: { spans: Vi
                       {collapsed.has(n.spanId) ? '▸' : '▾'}
                     </button>
                   ) : (
-                    <span className="w-4 mr-1 shrink-0" />
+                    <span className="w-5 mr-0.5 shrink-0" />
                   )}
-                  <span className={clsx('h-2 w-2 rounded-sm mr-2 shrink-0', k.bg)} title={KIND_LABEL[n.kind]} />
-                  <span className={clsx('truncate', n.status === 'error' && 'text-err')}>{n.name}</span>
-                  {flagged && <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-signal shrink-0" title="Problem detected" />}
+                  <span className="w-[68px] shrink-0 text-[12px] text-muted">{KIND_LABEL[n.kind]}</span>
+                  <span className={clsx('truncate', (n.status === 'error' || flagged) && 'text-signal-ink font-semibold')}>{n.name}</span>
+                  {(n.status === 'error' || flagged) && <span className="sr-only">{n.status === 'error' ? ' (failed)' : ' (problem found)'}</span>}
                 </div>
                 <div className="relative h-3.5">
                   <div
-                    className={clsx('absolute top-0 h-full rounded-sm', n.status === 'error' ? 'bg-err' : flagged ? 'bg-signal' : k.bg, !n.endedAt && 'opacity-50')}
+                    className={clsx('absolute top-0 h-full rounded-sm', n.status === 'error' ? 'bg-signal' : flagged ? 'bg-signal/60' : 'bg-bar/45', !n.endedAt && 'opacity-50')}
                     style={{ left: `${Math.min(left, 99.4)}%`, width: `${Math.min(width, 100 - Math.min(left, 99.4))}%` }}
                   />
                   <span
-                    className="absolute top-1/2 -translate-y-1/2 text-2xs num text-muted whitespace-nowrap"
+                    className="absolute top-1/2 -translate-y-1/2 text-[12px] num text-muted whitespace-nowrap"
                     style={left + width > 70 ? { right: `${100 - left + 1}%` } : { left: `calc(${left + width}% + 4px)` }}
                   >
                     {fmtDuration(dur)}
@@ -189,7 +188,7 @@ export function TraceView({ spans, findings, traceStart, traceEnd }: { spans: Vi
             )
           })}
         </div>
-        <p className="border-t border-line px-3 py-1.5 text-2xs text-faint">Use ↑ ↓ to move between steps, ← → to fold.</p>
+        <p className="border-t border-line px-3 py-2 text-[12px] text-muted">Click the list, then use the up and down arrow keys to move between steps, left and right to fold.</p>
       </div>
 
       {selected && <SpanDetail span={selected} />}
@@ -199,72 +198,72 @@ export function TraceView({ spans, findings, traceStart, traceEnd }: { spans: Vi
 
 function SpanDetail({ span }: { span: Node }) {
   const [tab, setTab] = useState<'io' | 'attrs'>('io')
-  const facts: [string, string][] = [
-    ['Duration', fmtDuration(span.durationMs)],
-    ...(span.model ? ([['Model', span.model]] as [string, string][]) : []),
-    ...(span.inputTokens != null || span.outputTokens != null ? ([['Tokens', `${fmtNumber(span.inputTokens ?? 0)} in · ${fmtNumber(span.outputTokens ?? 0)} out`]] as [string, string][]) : []),
-    ...(span.costUsd != null ? ([['Cost', fmtCost(span.costUsd)]] as [string, string][]) : []),
-    ...(span.attributes?.finish_reason ? ([['Finish reason', String(span.attributes.finish_reason)]] as [string, string][]) : []),
+  const facts = [
+    { label: 'Type', value: KIND_LABEL[span.kind] },
+    { label: 'Time', value: fmtDuration(span.durationMs) },
+    ...(span.model ? [{ label: 'Model', value: span.model, title: span.model }] : []),
+    ...(span.inputTokens != null ? [{ label: 'Tokens in', value: fmtNumber(span.inputTokens) }] : []),
+    ...(span.outputTokens != null ? [{ label: 'Tokens out', value: fmtNumber(span.outputTokens) }] : []),
+    ...(span.costUsd != null ? [{ label: 'Cost', value: fmtCost(span.costUsd) }] : []),
+    ...(span.attributes?.finish_reason ? [{ label: 'Stopped because', value: String(span.attributes.finish_reason) }] : []),
   ]
   return (
     <div className="panel lg:sticky lg:top-4 min-w-0">
-      <div className="px-4 pt-3.5 pb-3 border-b border-line">
-        <div className="flex items-center gap-2 text-2xs">
-          <span className={clsx('font-medium', kindClass(span.kind).text)}>{KIND_LABEL[span.kind]}</span>
-          {span.status === 'error' && <span className="text-err font-medium">Failed</span>}
-          {!span.endedAt && <span className="text-k-agent">Still running</span>}
-        </div>
-        <h2 className="font-semibold mt-0.5 break-words">{span.name}</h2>
-        <dl className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-xs">
-          {facts.map(([k, v]) => (
-            <div key={k} className="min-w-0">
-              <dt className="text-faint">{k}</dt>
-              <dd className="num truncate" title={v}>
-                {v}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      <div className="px-5 pt-4 pb-4 border-b border-line">
+        <h2 className="text-[17px] font-bold break-words">{span.name}</h2>
+        {(span.status === 'error' || !span.endedAt) && (
+          <p className={clsx('text-[13px] mt-0.5', span.status === 'error' ? 'text-signal-ink font-semibold' : 'text-muted')}>
+            {span.status === 'error' ? 'This step failed' : 'Still running'}
+          </p>
+        )}
+        <Facts items={facts} className="mt-3" />
       </div>
 
       {(span.status === 'error' || span.findings.length > 0) && (
-        <div className="px-4 py-3 border-b border-line space-y-2.5">
+        <div className="px-5 py-4 border-b border-line space-y-3">
           {span.status === 'error' && span.statusMessage && (
-            <div className="rounded border border-err/30 bg-err/5 px-3 py-2">
-              <div className="text-2xs font-medium text-err">Error</div>
-              <pre className="mt-0.5 whitespace-pre-wrap break-words font-mono text-xs">{span.statusMessage}</pre>
+            <div className="rounded-md border-l-[3px] border-signal bg-signal/[0.06] px-3 py-2.5">
+              <div className="text-[13px] font-semibold text-signal-ink">Error message</div>
+              <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[13px]">{span.statusMessage}</pre>
             </div>
           )}
           {span.findings
             .filter((f) => f.type !== 'exception')
             .map((f) => (
-              <a key={f.issueId} href={`../issues/${f.issueId}`} className="block rounded border border-signal/40 bg-signal/10 px-3 py-2 hover:bg-signal/15">
-                <div className="flex items-center gap-2">
+              <a key={f.issueId} href={`../issues/${f.issueId}`} className="block rounded-md border-l-[3px] border-signal bg-signal/[0.06] px-3 py-2.5 hover:bg-signal/10">
+                <span className="flex items-center gap-2">
                   <IssueTypeTag type={f.type} />
-                  <span className="text-sm font-medium">{f.title}</span>
-                </div>
-                {f.message && <p className="text-xs text-muted mt-1">{f.message}</p>}
+                  <span className="font-semibold">{f.title}</span>
+                </span>
+                {f.message && <span className="block text-[13px] text-muted mt-1">{f.message}</span>}
               </a>
             ))}
         </div>
       )}
 
-      <div className="flex gap-1 px-4 pt-2 border-b border-line">
+      <div role="tablist" aria-label="Step details" className="flex gap-1 px-5 border-b border-line">
         {(['io', 'attrs'] as const).map((t) => (
-          <button key={t} type="button" onClick={() => setTab(t)} className={clsx('px-2 h-8 text-sm -mb-px border-b-2', tab === t ? 'border-ink font-medium' : 'border-transparent text-muted hover:text-ink')}>
-            {t === 'io' ? 'Input & output' : 'Attributes'}
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={clsx('px-1 mr-4 h-10 text-[14px] -mb-px border-b-2', tab === t ? 'border-ink font-semibold' : 'border-transparent text-muted hover:text-ink')}
+          >
+            {t === 'io' ? 'Input and output' : 'All fields'}
           </button>
         ))}
       </div>
-      <div className="p-4 space-y-4 max-h-[60vh] overflow-y-auto">
+      <div role="tabpanel" className="p-5 space-y-5 max-h-[60vh] overflow-y-auto">
         {tab === 'io' ? (
           <>
             <section>
-              <h3 className="text-xs font-medium text-muted mb-1.5">Input</h3>
+              <h3 className="text-[13px] font-semibold text-muted mb-1.5">Input</h3>
               <Payload value={span.input} />
             </section>
             <section>
-              <h3 className="text-xs font-medium text-muted mb-1.5">Output</h3>
+              <h3 className="text-[13px] font-semibold text-muted mb-1.5">Output</h3>
               <Payload value={span.output} />
             </section>
           </>

@@ -26,7 +26,7 @@ const { project } = await db.transaction(async (tx) => {
   const [u] = await tx.insert(users).values({ email, name: 'Demo User', passwordHash: await hashPassword(password) }).returning()
   const [ws] = await tx.insert(workspaces).values({ name: 'Demo workspace' }).returning()
   await tx.insert(memberships).values({ workspaceId: ws.id, userId: u.id, role: 'owner' })
-  const [p] = await tx.insert(projects).values({ workspaceId: ws.id, name: 'Support agent' }).returning()
+  const [p] = await tx.insert(projects).values({ workspaceId: ws.id, name: 'Example: support agent', isExample: true, retentionDays: 365 }).returning()
   return { project: p }
 })
 

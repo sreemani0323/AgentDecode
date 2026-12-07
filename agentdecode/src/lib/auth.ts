@@ -1,6 +1,6 @@
 import 'server-only'
-import { and, eq, gt } from 'drizzle-orm'
-import { cookies } from 'next/headers'
+import { and, eq, gt, sql } from 'drizzle-orm'
+import { cookies, headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
 import { getDb } from '@/db'
@@ -11,11 +11,24 @@ import { env } from './env'
 export const SESSION_COOKIE = 'ad_session'
 const SESSION_DAYS = 30
 
+/** Best-effort client address (first hop of X-Forwarded-For behind a proxy). */
+export async function clientIp() {
+  const h = await headers()
+  return h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'local'
+}
+
 export async function createSession(userId: string) {
   const db = await getDb()
   const token = randomToken(48)
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000)
-  await db.insert(authSessions).values({ tokenHash: sha256(token), userId, expiresAt })
+  const h = await headers()
+  await db.insert(authSessions).values({
+    tokenHash: sha256(token),
+    userId,
+    expiresAt,
+    userAgent: h.get('user-agent')?.slice(0, 300) ?? null,
+    ip: (await clientIp()).slice(0, 64),
+  })
   const jar = await cookies()
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -26,6 +39,7 @@ export async function createSession(userId: string) {
   })
 }
 
+/** Sign out: delete the session server-side (a stolen cookie stops working), then the cookie. */
 export async function destroySession() {
   const jar = await cookies()
   const token = jar.get(SESSION_COOKIE)?.value
@@ -36,7 +50,13 @@ export async function destroySession() {
   jar.delete(SESSION_COOKIE)
 }
 
-export type CurrentUser = { id: string; email: string; name: string }
+/** Hash of the current request's session token, for "this device" checks. */
+export async function currentSessionHash(): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  return token ? sha256(token) : null
+}
+
+export type CurrentUser = { id: string; email: string; name: string; hasPassword: boolean }
 
 /** The signed-in user for this request, or null. Memoized per request. */
 export const getUser = cache(async (): Promise<CurrentUser | null> => {
@@ -45,13 +65,17 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
   if (!token) return null
   const db = await getDb()
   const [row] = await db
-    .select({ id: users.id, email: users.email, name: users.name, expiresAt: authSessions.expiresAt })
+    .select({ id: users.id, email: users.email, name: users.name, hasPassword: sql<boolean>`${users.passwordHash} is not null`, lastSeenAt: authSessions.lastSeenAt })
     .from(authSessions)
     .innerJoin(users, eq(users.id, authSessions.userId))
     .where(and(eq(authSessions.tokenHash, sha256(token)), gt(authSessions.expiresAt, new Date())))
     .limit(1)
   if (!row) return null
-  return { id: row.id, email: row.email, name: row.name }
+  // Keep "last active" on the sessions list roughly current without a write on every request.
+  if (Date.now() - new Date(row.lastSeenAt).getTime() > 5 * 60_000) {
+    db.update(authSessions).set({ lastSeenAt: new Date() }).where(eq(authSessions.tokenHash, sha256(token))).catch(() => {})
+  }
+  return { id: row.id, email: row.email, name: row.name, hasPassword: row.hasPassword }
 })
 
 export async function requireUser(): Promise<CurrentUser> {

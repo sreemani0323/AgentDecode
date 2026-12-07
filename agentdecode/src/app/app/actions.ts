@@ -1,6 +1,6 @@
 'use server'
 
-import { and, eq, gt, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
@@ -82,14 +82,34 @@ export async function deleteProject(_prev: ActionState, form: FormData): Promise
   redirect('/app')
 }
 
-export async function loadSampleData(projectId: string): Promise<ActionState> {
-  await requireProject(projectId)
-  const rl = limiter('demo', 3, 3 / 3600).take(projectId)
-  if (!rl.ok) return { error: 'Sample data was loaded recently. Try again later.' }
+/**
+ * Open (creating if needed) a separate project filled with generated example runs, so people can
+ * explore before connecting an agent. Example data never goes into a real project.
+ */
+export async function openExampleProject(): Promise<ActionState> {
+  const user = await requireUser()
   const db = await getDb()
-  await loadDemoData(db, projectId)
-  revalidatePath(`/app/${projectId}`, 'layout')
-  return { ok: 'Loaded 160 sample runs.' }
+  const [ws] = await db.select({ id: memberships.workspaceId }).from(memberships).where(eq(memberships.userId, user.id)).orderBy(asc(memberships.createdAt)).limit(1)
+  if (!ws) return { error: 'You are not in a workspace yet.' }
+  let example = await db.query.projects.findFirst({ where: and(eq(projects.workspaceId, ws.id), eq(projects.isExample, true)) })
+  if (!example) {
+    const rl = limiter('demo', 3, 3 / 3600).take(user.id)
+    if (!rl.ok) return { error: 'An example project was created recently. Try again later.' }
+    ;[example] = await db.insert(projects).values({ workspaceId: ws.id, name: 'Example: support agent', isExample: true, retentionDays: 365 }).returning()
+    await loadDemoData(db, example.id)
+  }
+  revalidatePath('/app', 'layout')
+  redirect(`/app/${example.id}`)
+}
+
+export async function deleteExampleProject(projectId: string): Promise<ActionState> {
+  const { project, role } = await requireProject(projectId)
+  if (!project.isExample) return { error: 'Only example projects can be deleted here.' }
+  if (role === 'member') return { error: 'Only workspace admins can delete projects.' }
+  const db = await getDb()
+  await db.delete(projects).where(eq(projects.id, projectId))
+  revalidatePath('/app', 'layout')
+  redirect('/app')
 }
 
 // ─── API keys ────────────────────────────────────────────────────────────────
@@ -122,7 +142,7 @@ export async function setIssueStatus(projectId: string, issueId: string, status:
   const db = await getDb()
   await db.update(issues).set({ status }).where(and(eq(issues.id, issueId), eq(issues.projectId, projectId)))
   revalidatePath(`/app/${projectId}/issues`, 'layout')
-  return { ok: status === 'resolved' ? 'Marked resolved. It will reopen if it happens again.' : status === 'ignored' ? 'Ignored.' : 'Reopened.' }
+  return { ok: status === 'resolved' ? 'Issue resolved. It reopens if it happens again.' : status === 'ignored' ? 'Issue ignored.' : 'Issue reopened.' }
 }
 
 export async function runDiagnosis(projectId: string, issueId: string): Promise<ActionState> {

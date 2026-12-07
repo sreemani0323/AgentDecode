@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { env } from '@/lib/env'
-import { AuthForm } from '../auth-form'
+import { AuthForm, GitHubButton } from '../auth-form'
 import { redirectIfSignedIn } from '../guard'
 
 export const metadata = { title: 'Create an account' }
@@ -11,21 +11,23 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   if (!env.signupsEnabled && !invite) {
     return (
       <>
-        <h1 className="text-xl font-semibold tracking-tight">Sign-ups are closed</h1>
-        <p className="text-sm text-muted mt-2">This AgentDecode server only accepts invited users. Ask your admin for an invite link.</p>
+        <h1 className="text-[25px] font-bold">This server is invite-only</h1>
+        <p className="text-muted mt-2">
+          Ask the person who runs it to invite you. You&apos;ll get a link by email. Already have an account? <Link href="/login" className="link">Log in</Link>
+        </p>
       </>
     )
   }
   return (
     <>
-      <h1 className="text-xl font-semibold tracking-tight">Create your account</h1>
-      <p className="text-sm text-muted mt-1 mb-6">Free while in beta. No card needed.</p>
+      <h1 className="text-[25px] font-bold">Create your account</h1>
+      <p className="text-muted mt-1 mb-7">
+        Free, no card needed. Already have one? <Link className="link" href={`/login${invite ? `?invite=${invite}` : ''}`}>Log in</Link>
+      </p>
+      {env.github.enabled && !invite && <GitHubButton label="Sign up with GitHub" />}
       <AuthForm mode="signup" invite={invite} email={email} />
-      <p className="text-sm text-muted mt-6">
-        Already have an account?{' '}
-        <Link className="text-ink underline underline-offset-2" href={`/login${invite ? `?invite=${invite}` : ''}`}>
-          Log in
-        </Link>
+      <p className="hint mt-5">
+        By creating an account you agree that your agent data is handled as described on the <Link href="/security" className="link">security and data page</Link>.
       </p>
     </>
   )

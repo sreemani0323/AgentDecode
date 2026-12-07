@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ActionButton } from '@/components/client'
-import { IssueTypeTag, StatusDot } from '@/components/ui'
+import { Facts, IssueTypeTag, StatusDot } from '@/components/ui'
 import { aiEnabled } from '@/lib/ai'
 import { requireProject } from '@/lib/auth'
 import { fmtDateTime, fmtDuration, fmtRelative } from '@/lib/format'
@@ -30,6 +30,12 @@ const PLAYBOOK: Record<string, string[]> = {
   low_score: ['Read the judge’s reason on recent runs and compare with a high-scoring run of the same kind.'],
 }
 
+const STATUS_TEXT = { open: 'Open', resolved: 'Resolved', ignored: 'Ignored' } as const
+
+/*
+ * One primary action: Resolve. Resolving and ignoring are reversible, so they act at once and
+ * offer Undo in the toast instead of asking "are you sure?" (DESIGN.md: timing and feedback).
+ */
 export default async function IssuePage({ params }: { params: Promise<{ projectId: string; issueId: string }> }) {
   const { projectId, issueId } = await params
   await requireProject(projectId)
@@ -37,107 +43,118 @@ export default async function IssuePage({ params }: { params: Promise<{ projectI
   if (!data) notFound()
   const { issue, recent, affectedUsers } = data
   const dx = issue.diagnosis
+  const undo = setIssueStatus.bind(null, projectId, issueId, issue.status)
 
   return (
     <>
-      <nav className="text-xs text-muted mb-3" aria-label="Breadcrumb">
-        <Link href={`/app/${projectId}/issues`} className="hover:text-ink">Issues</Link>
+      <nav className="text-[14px] text-muted mb-3" aria-label="Breadcrumb">
+        <Link href={`/app/${projectId}/issues`} className="hover:text-ink underline decoration-line underline-offset-2">Issues</Link>
       </nav>
-      <header className="flex flex-wrap items-start justify-between gap-4 mb-5">
+      <header className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div className="min-w-0 max-w-3xl">
-          <div className="flex items-center gap-2 mb-1.5">
+          <div className="flex items-center gap-2 mb-2">
             <IssueTypeTag type={issue.type} />
-            <span className="text-xs text-muted capitalize">{issue.status}</span>
+            <span className={issue.status === 'resolved' ? 'text-[13px] font-semibold text-ok' : 'text-[13px] text-muted'}>{STATUS_TEXT[issue.status]}</span>
           </div>
-          <h1 className="text-xl font-semibold tracking-tight break-words">{issue.title}</h1>
-          <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            <div><dt className="text-2xs text-faint">Runs affected</dt><dd className="num">{issue.occurrences}</dd></div>
-            {affectedUsers > 0 && <div><dt className="text-2xs text-faint">Users affected</dt><dd className="num">{affectedUsers}</dd></div>}
-            <div><dt className="text-2xs text-faint">First seen</dt><dd>{fmtRelative(issue.firstSeenAt)}</dd></div>
-            <div><dt className="text-2xs text-faint">Last seen</dt><dd>{fmtRelative(issue.lastSeenAt)}</dd></div>
-          </dl>
+          <h1 className="text-[25px] leading-tight font-bold break-words">{issue.title}</h1>
+          <Facts
+            className="mt-4"
+            items={[
+              { label: 'Runs hit', value: issue.occurrences.toLocaleString() },
+              ...(affectedUsers > 0 ? [{ label: 'Users affected', value: affectedUsers.toLocaleString() }] : []),
+              { label: 'First seen', value: fmtRelative(issue.firstSeenAt), title: fmtDateTime(issue.firstSeenAt) },
+              { label: 'Last seen', value: fmtRelative(issue.lastSeenAt), title: fmtDateTime(issue.lastSeenAt) },
+            ]}
+          />
         </div>
         <div className="flex flex-wrap gap-2">
           {issue.status !== 'resolved' && (
-            <ActionButton action={setIssueStatus.bind(null, projectId, issueId, 'resolved')} className="btn-primary" pendingText="Saving…">
+            <ActionButton action={setIssueStatus.bind(null, projectId, issueId, 'resolved')} undo={undo} className="btn-primary" pendingText="Resolving…">
               Resolve
             </ActionButton>
           )}
           {issue.status === 'open' && (
-            <ActionButton action={setIssueStatus.bind(null, projectId, issueId, 'ignored')} pendingText="Saving…">
+            <ActionButton action={setIssueStatus.bind(null, projectId, issueId, 'ignored')} undo={undo} pendingText="Ignoring…">
               Ignore
             </ActionButton>
           )}
           {issue.status !== 'open' && (
-            <ActionButton action={setIssueStatus.bind(null, projectId, issueId, 'open')} pendingText="Saving…">
+            <ActionButton action={setIssueStatus.bind(null, projectId, issueId, 'open')} undo={undo} pendingText="Reopening…">
               Reopen
             </ActionButton>
           )}
         </div>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
         <section className="panel p-5">
-          <h2 className="text-sm font-medium">What happened</h2>
-          <pre className="mt-2 whitespace-pre-wrap break-words text-sm font-sans text-ink/90">{issue.detail}</pre>
+          <h2 className="font-bold">What happened</h2>
+          <pre className="mt-2 whitespace-pre-wrap break-words font-sans max-w-measure">{issue.detail}</pre>
 
-          <div className="mt-5 border-t border-line pt-4">
+          <div className="mt-6 border-t border-line pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">Root cause</h2>
+              <h2 className="font-bold">Likely cause</h2>
               {aiEnabled() && (
-                <ActionButton action={runDiagnosis.bind(null, projectId, issueId)} pendingText="Reading the latest run…" className={dx ? 'btn-ghost' : 'btn-secondary'}>
+                <ActionButton action={runDiagnosis.bind(null, projectId, issueId)} pendingText="Reading the latest run…" className={dx ? 'btn-ghost btn-sm' : 'btn-secondary btn-sm'}>
                   {dx ? 'Diagnose again' : 'Diagnose with AI'}
                 </ActionButton>
               )}
             </div>
             {dx ? (
-              <div className="mt-3 space-y-3 text-sm">
-                <p className="font-medium">{dx.summary}</p>
+              <div className="mt-3 space-y-4 max-w-measure">
+                <p className="font-semibold">{dx.summary}</p>
                 <div>
-                  <h3 className="text-xs text-muted mb-1">Why</h3>
+                  <h3 className="text-[13px] font-semibold text-muted mb-1">Why</h3>
                   <p className="whitespace-pre-wrap">{dx.rootCause}</p>
                 </div>
                 <div>
-                  <h3 className="text-xs text-muted mb-1">Fix</h3>
+                  <h3 className="text-[13px] font-semibold text-muted mb-1">Suggested fix</h3>
                   <p className="whitespace-pre-wrap">{dx.fix}</p>
                 </div>
-                <p className="text-2xs text-faint">From the most recent run, by {dx.model}, {fmtRelative(dx.generatedAt)}. Check it against the trace before acting on it.</p>
+                <p className="text-[13px] text-muted">
+                  Written by {dx.model} from the most recent run, {fmtRelative(dx.generatedAt)}. It can be wrong: check it against the run before acting on it.
+                </p>
               </div>
             ) : (
-              <p className="text-sm text-muted mt-2">
+              <p className="text-muted mt-2 max-w-measure">
                 {aiEnabled()
-                  ? 'AI diagnosis reads the most recent failing run step by step and proposes a cause and fix.'
-                  : 'AI diagnosis is off on this server. Set ANTHROPIC_API_KEY or OPENAI_API_KEY to turn it on.'}
+                  ? 'AI diagnosis reads the most recent failing run step by step and suggests a cause and a fix. The run is sent to the AI provider configured on this server.'
+                  : 'AI diagnosis is off on this server. To turn it on, set ANTHROPIC_API_KEY or OPENAI_API_KEY. Until then, the checklist below covers the usual causes.'}
               </p>
             )}
           </div>
 
           {PLAYBOOK[issue.type] && (
-            <div className="mt-5 border-t border-line pt-4">
-              <h2 className="text-sm font-medium">Where to look</h2>
-              <ul className="mt-2 space-y-1.5 text-sm text-ink/90 list-disc pl-5">
+            <div className="mt-6 border-t border-line pt-5">
+              <h2 className="font-bold">Where to look first</h2>
+              <ul className="mt-2 space-y-2 list-disc pl-5 max-w-measure marker:text-faint">
                 {PLAYBOOK[issue.type].map((p) => <li key={p}>{p}</li>)}
               </ul>
             </div>
           )}
         </section>
 
-        <section className="panel overflow-hidden">
-          <div className="flex items-baseline justify-between px-4 pt-4 pb-2">
-            <h2 className="text-sm font-medium">Recent runs</h2>
-            <Link href={`/app/${projectId}/traces?issue=${issueId}`} className="text-xs text-muted hover:text-ink">All runs</Link>
+        <section className="panel overflow-hidden" aria-labelledby="recent-h">
+          <div className="flex items-baseline justify-between px-5 pt-5 pb-3">
+            <h2 id="recent-h" className="font-bold">Recent runs with this issue</h2>
+            <Link href={`/app/${projectId}/traces?issue=${issueId}`} className="text-[14px] text-muted hover:text-ink">All of them</Link>
           </div>
           {recent.length === 0 ? (
-            <p className="px-4 pb-4 text-sm text-muted">No runs recorded. They may have expired under the retention policy.</p>
+            <p className="px-5 pb-5 text-muted">No runs left to show. They were removed by this project&rsquo;s data retention setting.</p>
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className="divide-y divide-line border-t border-line">
               {recent.map((r) => (
                 <li key={`${r.tracePk}-${r.spanId}`}>
-                  <Link href={`/app/${projectId}/traces/${r.tracePk}?span=${encodeURIComponent(r.spanId)}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-sunk/60">
-                    <StatusDot status={r.status} flagged />
-                    <span className="text-sm truncate min-w-0 flex-1">{r.name || 'Untitled run'}</span>
-                    {r.userId && <span className="text-2xs text-faint font-mono truncate hidden xl:inline">{r.userId}</span>}
-                    <span className="text-xs text-muted num whitespace-nowrap">{fmtDuration(r.durationMs)} · {fmtDateTime(r.startedAt)}</span>
+                  <Link href={`/app/${projectId}/traces/${r.tracePk}?span=${encodeURIComponent(r.spanId)}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 hover:bg-sunk/60">
+                    <StatusDot status={r.status} flagged hideLabel />
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{r.name || 'Untitled run'}</span>
+                      {r.userId && <span className="block text-[13px] text-muted truncate">User {r.userId}</span>}
+                    </span>
+                    <span className="text-right text-[13px] text-muted num whitespace-nowrap">
+                      <span className="block">{fmtDateTime(r.startedAt)}</span>
+                      took {fmtDuration(r.durationMs)}
+                    </span>
                   </Link>
                 </li>
               ))}

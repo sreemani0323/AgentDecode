@@ -18,7 +18,7 @@ export async function Shell({ projectId, children }: { projectId?: string; child
   return (
     <div className="md:flex min-h-dvh">
       <Sidebar projectId={projectId} projects={projects} user={user} openIssues={openIssues} logout={logout} />
-      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 max-w-[1400px]">{children}</main>
+      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-7 max-w-[1400px]">{children}</main>
     </div>
   )
 }

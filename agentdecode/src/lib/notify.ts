@@ -28,6 +28,8 @@ export async function sendEmail(to: string, subject: string, text: string): Prom
  */
 export async function sendWebhook(url: string, text: string, event: Record<string, unknown>): Promise<{ delivered: boolean; error?: string }> {
   if (!isSafeWebhookUrl(url)) return { delivered: false, error: 'Webhook URL must be a public https:// URL' }
+  // A public name can still resolve to a private address (or be re-pointed later), so check what it resolves to now.
+  if (!(await resolvesPublic(url))) return { delivered: false, error: 'Webhook host resolves to a private or internal address' }
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -41,6 +43,27 @@ export async function sendWebhook(url: string, text: string, event: Record<strin
   } catch (err) {
     return { delivered: false, error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/** True when every address the URL's host resolves to is public. */
+export async function resolvesPublic(raw: string): Promise<boolean> {
+  const host = new URL(raw).hostname.replace(/^\[|\]$/g, '')
+  try {
+    const { lookup } = await import('node:dns/promises')
+    const addrs = await lookup(host, { all: true, verbatim: true })
+    return addrs.length > 0 && addrs.every((a) => isPublicIp(a.address))
+  } catch {
+    return false
+  }
+}
+
+export function isPublicIp(ip: string): boolean {
+  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(v4)) {
+    return !/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|22[4-9]\.|2[3-5]\d\.)/.test(v4)
+  }
+  const h = ip.toLowerCase()
+  return !(h === '::1' || h === '::' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80') || h.startsWith('ff'))
 }
 
 /** Block obvious SSRF targets: non-https, localhost, and private/link-local IP literals. */
