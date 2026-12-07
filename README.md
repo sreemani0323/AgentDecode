@@ -82,7 +82,7 @@ docker compose up -d
 
 ### Vercel + managed Postgres (Neon, Supabase, RDS)
 
-Set the Vercel project root to `agentdecode`, and set `DATABASE_URL` (plus `DATABASE_SSL=true` if your provider needs it), `APP_URL` and `CRON_SECRET`. Background jobs run right after each ingest request, and `vercel.json` schedules `/api/cron/worker` every minute. On plans without minute-level cron, call that URL from any scheduler with `Authorization: Bearer $CRON_SECRET`.
+Set the Vercel project root to `agentdecode`, and set `DATABASE_URL` (plus `DATABASE_SSL=true` if your provider needs it), `APP_URL` and `CRON_SECRET`. Migrations run during the Vercel build (`vercel-build`). Background jobs run right after each ingest request, and `vercel.json` schedules `/api/cron/worker` once a day, which the free Hobby plan allows. For alerts on a tighter schedule, call that URL every few minutes from any free scheduler (for example cron-job.org) with `Authorization: Bearer $CRON_SECRET`.
 
 `agentdecode/.env.example` lists every setting. All integrations (AI, email) are optional; without them the related features say so in the UI and everything else works.
 

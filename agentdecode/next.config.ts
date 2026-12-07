@@ -12,6 +12,8 @@ const config: NextConfig = {
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   poweredByHeader: false,
   serverExternalPackages: ['@electric-sql/pglite', 'pg'],
+  // Serverless bundles only contain traced files; include the SQL migrations the server runs on start.
+  outputFileTracingIncludes: { '/**': ['./drizzle/**/*'] },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }]
   },

@@ -245,7 +245,7 @@ docker compose up -d        # app on :3000, Postgres 17 alongside`} />
           <h3>Serverless (Vercel)</h3>
           <p>
             On Vercel there is no long-running process, so background work runs right after each ingest request and on a schedule.
-            Set <code>CRON_SECRET</code> and keep the cron entry in <code>vercel.json</code>; on plans without minute-level cron, call
+            Migrations run during the build. Set <code>CRON_SECRET</code> and keep the daily cron entry in <code>vercel.json</code> (the free plan allows daily jobs). For alerts that react within minutes, call
             <code>{` ${url}/api/cron/worker`}</code> every minute from any scheduler with <code>Authorization: Bearer $CRON_SECRET</code>.
           </p>
 
