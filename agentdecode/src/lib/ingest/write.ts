@@ -5,6 +5,8 @@ import { enqueue } from '../jobs'
 import { estimateCost } from '../pricing'
 import type { NormalizedBatch, NormalizedTraceMeta } from './types'
 
+const metaRelease = (m?: Record<string, unknown>) => (typeof m?.release === 'string' && m.release.trim() ? m.release.trim().slice(0, 128) : undefined)
+
 export interface IngestResult {
   traces: number
   spans: number
@@ -30,6 +32,14 @@ export async function writeBatch(db: DB, projectId: string, batch: NormalizedBat
   for (const s of uniqueSpans) if (!metas.has(s.traceId)) metas.set(s.traceId, { traceId: s.traceId })
   for (const t of batch.traces) metas.set(t.traceId, { ...metas.get(t.traceId), ...t })
 
+  // Span attributes can carry the release too (e.g. set by a framework integration).
+  const releaseFromSpans = new Map<string, string>()
+  for (const s of uniqueSpans) {
+    if (releaseFromSpans.has(s.traceId)) continue
+    const r = s.attributes?.release ?? s.attributes?.['service.version'] ?? s.attributes?.['app.version']
+    if (typeof r === 'string' && r.trim()) releaseFromSpans.set(s.traceId, r.trim().slice(0, 128))
+  }
+
   const startByTrace = new Map<string, Date>()
   for (const s of uniqueSpans) {
     const cur = startByTrace.get(s.traceId)
@@ -43,6 +53,7 @@ export async function writeBatch(db: DB, projectId: string, batch: NormalizedBat
       traceId: m.traceId,
       sessionId: m.sessionId ?? null,
       userId: m.userId ?? null,
+      release: m.release ?? metaRelease(m.metadata) ?? releaseFromSpans.get(m.traceId) ?? null,
       startedAt: startByTrace.get(m.traceId) ?? now,
       overrides: {
         ...(m.name ? { name: m.name } : {}),
@@ -63,6 +74,7 @@ export async function writeBatch(db: DB, projectId: string, batch: NormalizedBat
         set: {
           sessionId: sql`coalesce(excluded.session_id, ${traces.sessionId})`,
           userId: sql`coalesce(excluded.user_id, ${traces.userId})`,
+          release: sql`coalesce(excluded.release, ${traces.release})`,
           startedAt: sql`least(excluded.started_at, ${traces.startedAt})`,
           overrides: sql`${traces.overrides} || excluded.overrides`,
           tags: sql`case when cardinality(excluded.tags) > 0 then excluded.tags else ${traces.tags} end`,

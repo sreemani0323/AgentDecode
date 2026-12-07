@@ -207,6 +207,8 @@ export function mapOtlpSpan(s: OtlpSpan, resource: Record<string, unknown>): { s
   const userId = str(first(a, 'user.id', 'enduser.id', 'ai.telemetry.metadata.userId', 'traceloop.association.properties.user_id'))
   if (sessionId) meta.sessionId = sessionId
   if (userId) meta.userId = userId
+  const release = str(first({ ...resource, ...a }, 'service.version', 'deployment.version', 'app.version', 'release'))
+  if (release) meta.release = release.slice(0, 128)
   return { span, meta }
 }
 
@@ -224,7 +226,7 @@ export function parseOtlp(body: unknown): { ok: true; batch: NormalizedBatch } |
         const mapped = mapOtlpSpan(s, resource)
         if (!mapped) continue
         spans.push(mapped.span)
-        if (mapped.meta.sessionId || mapped.meta.userId) {
+        if (mapped.meta.sessionId || mapped.meta.userId || mapped.meta.release) {
           metas.set(mapped.meta.traceId, { ...metas.get(mapped.meta.traceId), ...mapped.meta })
         }
         if (spans.length > LIMITS.maxSpansPerRequest) {

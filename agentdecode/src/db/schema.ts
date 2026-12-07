@@ -194,6 +194,8 @@ export const traces = pgTable(
     sessionId: text('session_id'),
     /** The end user of the agent, as identified by the customer. */
     userId: text('user_id'),
+    /** The customer's app version or deploy that produced this run (e.g. "1.4.0" or a git sha). */
+    release: text('release'),
     status: text('status').$type<TraceStatus>().notNull().default('running'),
     startedAt: ts('started_at').notNull(),
     endedAt: ts('ended_at'),
@@ -218,6 +220,7 @@ export const traces = pgTable(
     uniqueIndex('traces_project_trace_idx').on(t.projectId, t.traceId),
     index('traces_project_started_idx').on(t.projectId, t.startedAt.desc()),
     index('traces_project_session_idx').on(t.projectId, t.sessionId),
+    index('traces_project_release_idx').on(t.projectId, t.release, t.startedAt),
   ],
 )
 

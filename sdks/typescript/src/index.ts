@@ -13,8 +13,13 @@ export type SpanKind = 'agent' | 'llm' | 'tool' | 'retrieval' | 'chain' | 'other
 export interface AgentDecodeOptions {
   /** Project API key (adk_…). Defaults to AGENTDECODE_API_KEY. */
   apiKey?: string
-  /** Defaults to AGENTDECODE_BASE_URL, then https://agentdecode.dev. */
+  /** Defaults to AGENTDECODE_BASE_URL, then https://agent-decode.vercel.app. */
   baseUrl?: string
+  /**
+   * Your app's version or deploy id, so AgentDecode can compare releases. Defaults to AGENTDECODE_RELEASE,
+   * then the git commit your host provides (Vercel, Render, Railway, Heroku, GitHub Actions).
+   */
+  release?: string
   /** Set false to turn tracing off (e.g. in tests). Defaults to true when an API key is present. */
   enabled?: boolean
   /** Send once this many spans are queued. Default 100. */
@@ -174,11 +179,23 @@ export class ActiveSpan {
   }
 }
 
+/** AGENTDECODE_RELEASE, else the deploy's git commit (first 12 characters) from common hosts. */
+export function detectRelease(env: Record<string, string | undefined>): string | undefined {
+  const explicit = env.AGENTDECODE_RELEASE?.trim()
+  if (explicit) return explicit.slice(0, 128)
+  for (const k of ['VERCEL_GIT_COMMIT_SHA', 'RENDER_GIT_COMMIT', 'RAILWAY_GIT_COMMIT_SHA', 'HEROKU_SLUG_COMMIT', 'SOURCE_VERSION', 'GITHUB_SHA']) {
+    const v = env[k]?.trim()
+    if (v) return v.slice(0, 12)
+  }
+  return undefined
+}
+
 export class AgentDecode {
   readonly enabled: boolean
   readonly captureContent: boolean
   private apiKey: string
   private baseUrl: string
+  readonly release: string | undefined
   private flushAt: number
   private maxQueueSize: number
   private fetchImpl: typeof fetch
@@ -193,7 +210,8 @@ export class AgentDecode {
   constructor(opts: AgentDecodeOptions = {}) {
     const env = typeof process !== 'undefined' ? process.env : {}
     this.apiKey = opts.apiKey ?? env.AGENTDECODE_API_KEY ?? ''
-    this.baseUrl = (opts.baseUrl ?? env.AGENTDECODE_BASE_URL ?? 'https://agentdecode.dev').replace(/\/+$/, '')
+    this.baseUrl = (opts.baseUrl ?? env.AGENTDECODE_BASE_URL ?? 'https://agent-decode.vercel.app').replace(/\/+$/, '')
+    this.release = opts.release ?? detectRelease(env)
     this.enabled = (opts.enabled ?? true) && !!this.apiKey
     this.captureContent = opts.captureContent ?? true
     this.flushAt = Math.max(1, opts.flushAt ?? 100)
@@ -396,7 +414,7 @@ export class AgentDecode {
   }
 
   private async send(batch: { spans: WireSpan[]; traces: WireTrace[] }) {
-    const body = JSON.stringify(batch)
+    const body = JSON.stringify(this.release ? { ...batch, release: this.release } : batch)
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         const res = await this.fetchImpl(`${this.baseUrl}/api/v1/traces`, { method: 'POST', headers: this.headers(), body })

@@ -36,6 +36,8 @@ const traceSchema = z.object({
   name: z.string().max(512).optional(),
   session_id: z.string().max(256).nullish(),
   user_id: z.string().max(256).nullish(),
+  /** Your app's version or deploy id, to compare releases. */
+  release: z.string().trim().max(128).nullish(),
   input: z.unknown().optional(),
   output: z.unknown().optional(),
   tags: z.array(z.string().max(64)).max(32).optional(),
@@ -46,6 +48,8 @@ export const nativeBatchSchema = z
   .object({
     spans: z.array(spanSchema).max(LIMITS.maxSpansPerRequest).default([]),
     traces: z.array(traceSchema).max(LIMITS.maxSpansPerRequest).default([]),
+    /** Applies to every trace in the batch that doesn't set its own. SDKs send it from AGENTDECODE_RELEASE. */
+    release: z.string().trim().max(128).nullish(),
   })
   .refine((b) => b.spans.length + b.traces.length > 0, { message: 'Send at least one span or trace' })
 
@@ -83,15 +87,26 @@ export function parseNativeBatch(body: unknown): { ok: true; batch: NormalizedBa
       attributes: (clampPayload(s.attributes ?? {}, LIMITS.maxAttributesChars) as Record<string, unknown>) ?? {},
     })
   }
-  const traces = parsed.data.traces.map((t) => ({
+  const batchRelease = parsed.data.release || undefined
+  const traces: NormalizedBatch['traces'] = parsed.data.traces.map((t) => ({
     traceId: t.trace_id,
     name: t.name,
     sessionId: t.session_id ?? undefined,
     userId: t.user_id ?? undefined,
+    release: t.release || batchRelease,
     input: t.input === undefined ? undefined : clampPayload(t.input),
     output: t.output === undefined ? undefined : clampPayload(t.output),
     tags: t.tags,
     metadata: t.metadata,
   }))
+  // A batch-level release also covers traces that only appear through their spans.
+  if (batchRelease) {
+    const known = new Set(traces.map((t) => t.traceId))
+    for (const s of spans) {
+      if (known.has(s.traceId)) continue
+      known.add(s.traceId)
+      traces.push({ traceId: s.traceId, release: batchRelease })
+    }
+  }
   return { ok: true, batch: { spans, traces } }
 }

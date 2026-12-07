@@ -26,6 +26,8 @@ export interface NormalizedTraceMeta {
   name?: string
   sessionId?: string
   userId?: string
+  /** App version / deploy that produced the run. */
+  release?: string
   input?: unknown
   output?: unknown
   tags?: string[]

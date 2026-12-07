@@ -32,6 +32,15 @@ What AgentDecode should show for each:
 
 With a real model the exact path varies from run to run; a model may give up on the loop early, for example.
 
+### Compare releases
+
+Set `AGENTDECODE_RELEASE` to pretend you deployed a new version, then open the **Releases** page:
+
+```sh
+for i in $(seq 25); do AGENTDECODE_RELEASE=1.0 python support_agent.py --offline; done
+for i in $(seq 25); do AGENTDECODE_RELEASE=1.1 python support_agent.py --offline --break loop; done
+```
+
 ### No LLM key?
 
 Add `--offline`. The model's replies are then scripted instead of generated, and the run is recorded with the model name `scripted` so it can't be mistaken for a real one. Everything else is real: the tools run, the SDK records each step, and the run goes to your server like any other.

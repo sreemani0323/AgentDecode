@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AgentDecode } from '../src/index.ts'
+import { AgentDecode, detectRelease } from '../src/index.ts'
 
 function harness(extra: Record<string, unknown> = {}) {
   const bodies: any[] = []
@@ -123,4 +123,15 @@ test('retries 5xx and gives up on 4xx', async () => {
   await ad.shutdown()
   assert.equal(calls, 2)
   assert.equal(errors.length, 1)
+})
+
+test('sends the release with every batch, from the option or the environment', async () => {
+  const { ad, bodies } = harness({ release: '1.4.0' })
+  await ad.span('run', { kind: 'agent' }, () => 'ok')
+  await ad.shutdown()
+  assert.equal(bodies[0].release, '1.4.0')
+
+  assert.equal(detectRelease({ AGENTDECODE_RELEASE: ' v2 ' }), 'v2')
+  assert.equal(detectRelease({ VERCEL_GIT_COMMIT_SHA: '0123456789abcdef0123' }), '0123456789ab')
+  assert.equal(detectRelease({}), undefined)
 })

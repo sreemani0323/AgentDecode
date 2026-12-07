@@ -16,6 +16,8 @@ const TOC = [
   ['opentelemetry', 'OpenTelemetry'],
   ['rest-api', 'REST API'],
   ['concepts', 'Traces, spans and issues'],
+  ['releases', 'Releases'],
+  ['health', 'The health line'],
   ['detectors', 'What gets flagged'],
   ['data', 'Your data'],
   ['alerts', 'Alerts'],
@@ -180,9 +182,11 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
     "trace_id": "run-8f2c",
     "session_id": "conv_42",           // optional: groups runs into a conversation
     "user_id": "user_7",               // optional: your end user's id
+    "release": "1.4.2",                // optional: your app version, to compare releases
     "tags": ["prod"],
-    "metadata": {"release": "1.4.2"}
-  }]
+    "metadata": {"plan": "pro"}
+  }],
+  "release": "1.4.2"                   // optional: applies to every trace in this request
 }`}
           />
           <p>Responds <code>202</code> with <code>{'{"accepted": {"traces": 1, "spans": 1}}'}</code>. On <code>429</code> or <code>503</code>, retry after the <code>Retry-After</code> header.</p>
@@ -197,6 +201,15 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer adk_…"`}
             <li><strong>Session</strong>: runs that share a <code>session_id</code>, such as the turns of one conversation.</li>
             <li><strong>Issue</strong>: a problem found in one or more runs. Findings with the same cause share an issue, so you see one row with a count, not a flood. Resolve an issue and it reopens automatically if it happens again.</li>
           </ul>
+
+          <h2 id="releases">Releases</h2>
+          <p>Tag runs with the version of your app that produced them, and the <strong>Releases</strong> page compares each release with the one before it: runs with problems, failed runs, the slowest 5% of runs, cost per run, which issues are new or gone, how each tool&apos;s fail rate moved, and one run from each release side by side.</p>
+          <ul>
+            <li><strong>SDKs</strong>: set <code>AGENTDECODE_RELEASE=1.4.2</code>, or pass <code>release=</code> to the client. Without it, the SDKs use the git commit that Vercel, Render, Railway, Heroku or GitHub Actions provide.</li>
+            <li><strong>OpenTelemetry</strong>: set the <code>service.version</code> resource attribute.</li>
+            <li><strong>REST API</strong>: send <code>release</code> on the request or on each trace.</li>
+          </ul>
+          <p>A change only counts when it is both big enough and unlikely to be chance. Each release needs 20 runs first. Problem and failure rates must move by at least 2 percentage points and pass a two-proportion z-test at 95% confidence. Speed and cost must move by at least 25%. When the newest release is clearly worse or better, the overview says so under the health line.</p>
 
           <h2 id="health">The health line</h2>
           <p>The top of each project&apos;s overview says whether your agent is OK right now. It looks at the last hour, or the last 24 hours if the last hour had fewer than 5 runs:</p>

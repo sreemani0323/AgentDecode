@@ -32,6 +32,8 @@ export default async function RunPage({ params }: { params: Promise<{ projectId:
     { label: 'Tokens out', value: fmtNumber(trace.outputTokens) },
     { label: 'Cost', value: fmtCost(trace.costUsd) },
   ]
+  if (trace.release)
+    facts.push({ label: 'Release', value: <Link className="link font-mono" href={`/app/${projectId}/traces?release=${encodeURIComponent(trace.release)}`}>{trace.release}</Link> })
   if (trace.userId)
     facts.push({ label: 'User', value: <Link className="link" href={`/app/${projectId}/traces?user=${encodeURIComponent(trace.userId)}`}>{trace.userId}</Link> })
   for (const s of scores)

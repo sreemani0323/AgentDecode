@@ -148,3 +148,17 @@ def test_rejected_batch_is_not_retried(server):
         pass
     ad.shutdown()
     assert len(Collector.bodies) == 1
+
+
+def test_release_is_sent_with_every_batch(server):
+    from agentdecode import detect_release
+
+    ad = AgentDecode(api_key="adk_test", base_url=server, flush_interval=60, release="1.4.0")
+    with ad.trace("run"):
+        pass
+    ad.flush()
+    assert Collector.bodies[0]["release"] == "1.4.0"
+
+    assert detect_release({"AGENTDECODE_RELEASE": " v2 "}) == "v2"
+    assert detect_release({"RENDER_GIT_COMMIT": "0123456789abcdef0123"}) == "0123456789ab"
+    assert detect_release({}) is None

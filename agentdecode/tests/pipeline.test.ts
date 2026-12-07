@@ -155,3 +155,40 @@ describe('dashboard queries', () => {
     expect(found.map((x) => x.type)).toContain('false_success')
   })
 })
+
+describe('releases', () => {
+  it('records the release from the batch, the trace or OTLP-style attributes, and compares releases', async () => {
+    const { releaseStats, releaseIssues, sampleRuns, listTraces, issueFirstRelease } = await import('@/lib/queries')
+    const [ws] = await db.insert(workspaces).values({ name: 'R' }).returning()
+    const [p] = await db.insert(projects).values({ workspaceId: ws.id, name: 'R' }).returning()
+    const now = Date.now()
+    const at = (s: number) => new Date(now - 600_000 + s * 1000).toISOString()
+    // Release 1.5 runs start later, as they would after a deploy.
+    const run = (id: string, fail: boolean, o: Record<string, unknown> = {}) => ({
+      spans: [
+        { trace_id: id, span_id: 'root', name: 'agent', kind: 'agent', start_time: at(id.startsWith('b') ? 60 : 0), end_time: at(id.startsWith('b') ? 65 : 5), output: fail ? 'Done, cancelled.' : 'Here you go.' },
+        { trace_id: id, span_id: 'c', parent_span_id: 'root', name: 'cancel_order', kind: 'tool', start_time: at(id.startsWith('b') ? 61 : 1), end_time: at(id.startsWith('b') ? 62 : 2), output: fail ? { error: 'E_STATE' } : { ok: true } },
+      ],
+      ...o,
+    })
+    for (let i = 0; i < 3; i++) await writeBatch(db, p.id, batch(run(`a${i}`, false, { release: '1.4' })))
+    await writeBatch(db, p.id, batch(run('b0', true, { release: '1.5' })))
+    await writeBatch(db, p.id, batch({ ...run('b1', true), traces: [{ trace_id: 'b1', release: '1.5' }] }))
+    await writeBatch(db, p.id, batch({ ...run('b2', false), traces: [{ trace_id: 'b2', metadata: { release: '1.5' } }] }))
+    await runAllJobs()
+
+    const stats = await releaseStats(p.id)
+    expect(stats.map((s) => [s.release, s.runs, s.problems])).toEqual([['1.5', 3, 2], ['1.4', 3, 0]])
+    expect((await listTraces(p.id, { release: '1.5' })).rows).toHaveLength(3)
+
+    const issuesByRelease = await releaseIssues(p.id, '1.4', '1.5')
+    const fs = issuesByRelease.find((i) => i.type === 'false_success')!
+    expect([fs.baseRuns, fs.headRuns]).toEqual([0, 2])
+    expect(await issueFirstRelease(p.id, fs.id)).toBe('1.5')
+
+    const s = await sampleRuns(p.id, '1.4', '1.5')
+    expect(s.head?.issueCount).toBeGreaterThan(0)
+    expect(s.base?.issueCount).toBe(0)
+    expect(s.head?.steps.map((x) => [x.name, x.failed])).toEqual([['agent', false], ['cancel_order', true]])
+  })
+})

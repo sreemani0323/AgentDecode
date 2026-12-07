@@ -5,7 +5,7 @@ import { Facts, IssueTypeTag, StatusDot } from '@/components/ui'
 import { aiEnabled } from '@/lib/ai'
 import { requireProject } from '@/lib/auth'
 import { fmtDateTime, fmtDuration, fmtRelative } from '@/lib/format'
-import { getIssue } from '@/lib/queries'
+import { getIssue, issueFirstRelease } from '@/lib/queries'
 import { runDiagnosis, setIssueStatus } from '../../../actions'
 
 export const metadata = { title: 'Issue' }
@@ -47,6 +47,7 @@ export default async function IssuePage({ params }: { params: Promise<{ projectI
   const data = await getIssue(projectId, issueId)
   if (!data) notFound()
   const { issue, recent, affectedUsers } = data
+  const firstRelease = await issueFirstRelease(projectId, issueId)
   const dx = issue.diagnosis
   const undo = setIssueStatus.bind(null, projectId, issueId, issue.status)
 
@@ -69,6 +70,9 @@ export default async function IssuePage({ params }: { params: Promise<{ projectI
               ...(affectedUsers > 0 ? [{ label: 'Users affected', value: affectedUsers.toLocaleString() }] : []),
               { label: 'First seen', value: fmtRelative(issue.firstSeenAt), title: fmtDateTime(issue.firstSeenAt) },
               { label: 'Last seen', value: fmtRelative(issue.lastSeenAt), title: fmtDateTime(issue.lastSeenAt) },
+              ...(firstRelease
+                ? [{ label: 'First seen in release', value: <Link className="link font-mono" href={`/app/${projectId}/releases?head=${encodeURIComponent(firstRelease)}#compare`}>{firstRelease}</Link> }]
+                : []),
             ]}
           />
         </div>

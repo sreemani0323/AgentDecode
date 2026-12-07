@@ -24,6 +24,7 @@ export function Sidebar({ projectId, projects, user, openIssues, logout, theme }
         { href: base, label: 'Overview', exact: true },
         { href: `${base}/issues`, label: 'Issues', badge: openIssues },
         { href: `${base}/traces`, label: 'Runs' },
+        { href: `${base}/releases`, label: 'Releases' },
         { href: `${base}/alerts`, label: 'Alerts' },
         { href: `${base}/settings`, label: 'Setup and settings' },
       ]

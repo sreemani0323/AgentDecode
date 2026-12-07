@@ -2,7 +2,8 @@ import 'server-only'
 import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '@/db'
 import type { HealthInput } from './health'
-import { alertEvents, alertRules, apiKeys, invites, issueEvents, issues, memberships, projects, scores, spans, traces, users, workspaces, type IssueStatus } from '@/db/schema'
+import type { ReleaseStat } from './releases'
+import { alertEvents, alertRules, apiKeys, invites, issueEvents, issues, memberships, projects, scores, spans, traces, users, workspaces, type IssueStatus, type IssueType, type TraceStatus } from '@/db/schema'
 
 export async function listUserProjects(userId: string) {
   const db = await getDb()
@@ -244,6 +245,8 @@ export interface TraceFilters {
   toolFailed?: boolean
   /** Runs that called this model. */
   model?: string
+  /** Runs from this release (app version). */
+  release?: string
   cursor?: string
 }
 
@@ -259,6 +262,7 @@ export async function listTraces(projectId: string, f: TraceFilters) {
   if (f.issue) where.push(inArray(traces.id, db.select({ id: issueEvents.tracePk }).from(issueEvents).where(eq(issueEvents.issueId, f.issue))))
   if (f.tool)
     where.push(sql`exists (select 1 from spans s where s.trace_pk = ${traces.id} and s.kind = 'tool' and s.name = ${f.tool}${f.toolFailed ? sql` and ${toolFailedSql(sql.raw('s'))}` : sql``})`)
+  if (f.release) where.push(eq(traces.release, f.release))
   if (f.model) where.push(sql`exists (select 1 from spans s where s.trace_pk = ${traces.id} and s.kind = 'llm' and s.model = ${f.model})`)
   if (f.q) {
     const like = `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
@@ -286,6 +290,7 @@ export async function listTraces(projectId: string, f: TraceFilters) {
       userId: traces.userId,
       issueCount: traces.issueCount,
       tags: traces.tags,
+      release: traces.release,
       input: sql<unknown>`left(${traces.input}::text, 300)`,
     })
     .from(traces)
@@ -410,4 +415,159 @@ export async function workspaceMembers(workspaceId: string) {
     .where(and(eq(invites.workspaceId, workspaceId), sql`${invites.acceptedAt} is null`, gte(invites.expiresAt, new Date())))
     .orderBy(desc(invites.createdAt))
   return { members, pending }
+}
+
+// ─── Releases ────────────────────────────────────────────────────────────────
+
+/** Releases seen in the last `days`, newest first by when they first appeared (deploy order). */
+export async function releaseStats(projectId: string, days = 90, limit = 30): Promise<ReleaseStat[]> {
+  const db = await getDb()
+  const since = new Date(Date.now() - days * 86_400_000)
+  const res = await db.execute<{ release: string; first_seen: string; last_seen: string; runs: number; failed: number; problems: number; p95: number | null; cost_per_run: number }>(sql`
+    select release, min(started_at)::text as first_seen, max(started_at)::text as last_seen, count(*)::int as runs,
+      count(*) filter (where status = 'error')::int as failed,
+      count(*) filter (where status = 'error' or issue_count > 0)::int as problems,
+      percentile_cont(0.95) within group (order by duration_ms) as p95,
+      coalesce(avg(cost_usd), 0)::float8 as cost_per_run
+    from traces
+    where project_id = ${projectId} and release is not null and started_at >= ${since.toISOString()}::timestamptz
+    group by release
+    order by min(started_at) desc
+    limit ${limit}`)
+  return res.rows.map((r) => ({
+    release: r.release,
+    firstSeen: new Date(r.first_seen),
+    lastSeen: new Date(r.last_seen),
+    runs: Number(r.runs),
+    failed: Number(r.failed),
+    problems: Number(r.problems),
+    p95: r.p95 == null ? null : Number(r.p95),
+    costPerRun: Number(r.cost_per_run),
+  }))
+}
+
+export interface ReleaseIssueRow {
+  id: string
+  type: IssueType
+  title: string
+  status: IssueStatus
+  baseRuns: number
+  headRuns: number
+}
+
+/** Issues that hit runs of either release, with how many runs of each they hit. */
+export async function releaseIssues(projectId: string, base: string, head: string): Promise<ReleaseIssueRow[]> {
+  const db = await getDb()
+  const res = await db.execute<{ id: string; type: IssueType; title: string; status: IssueStatus; base_runs: number; head_runs: number }>(sql`
+    select i.id, i.type, i.title, i.status,
+      count(distinct t.id) filter (where t.release = ${base})::int as base_runs,
+      count(distinct t.id) filter (where t.release = ${head})::int as head_runs
+    from issue_events e
+    join issues i on i.id = e.issue_id
+    join traces t on t.id = e.trace_pk
+    where i.project_id = ${projectId} and t.project_id = ${projectId} and t.release in (${base}, ${head})
+    group by i.id, i.type, i.title, i.status
+    order by count(distinct t.id) filter (where t.release = ${head}) desc
+    limit 30`)
+  return res.rows.map((r) => ({ ...r, baseRuns: Number(r.base_runs), headRuns: Number(r.head_runs) }))
+}
+
+/** Tool fail rates in each release, for tools that changed most first. */
+export async function releaseTools(projectId: string, base: string, head: string) {
+  const db = await getDb()
+  const res = await db.execute<{ name: string; base_calls: number; base_failed: number; head_calls: number; head_failed: number }>(sql`
+    select s.name,
+      count(*) filter (where t.release = ${base})::int as base_calls,
+      count(*) filter (where t.release = ${base} and ${toolFailedSql(sql.raw('s'))})::int as base_failed,
+      count(*) filter (where t.release = ${head})::int as head_calls,
+      count(*) filter (where t.release = ${head} and ${toolFailedSql(sql.raw('s'))})::int as head_failed
+    from spans s join traces t on t.id = s.trace_pk
+    where s.project_id = ${projectId} and t.project_id = ${projectId} and s.kind = 'tool' and t.release in (${base}, ${head})
+    group by s.name`)
+  return res.rows
+    .map((r) => {
+      const baseRate = r.base_calls ? (r.base_failed / r.base_calls) * 100 : null
+      const headRate = r.head_calls ? (r.head_failed / r.head_calls) * 100 : null
+      return { name: r.name, baseCalls: Number(r.base_calls), headCalls: Number(r.head_calls), baseRate, headRate }
+    })
+    .sort((a, b) => Math.abs((b.headRate ?? 0) - (b.baseRate ?? 0)) - Math.abs((a.headRate ?? 0) - (a.baseRate ?? 0)))
+    .slice(0, 12)
+}
+
+export interface SampleRun {
+  id: string
+  name: string
+  status: TraceStatus
+  issueCount: number
+  durationMs: number | null
+  startedAt: Date
+  steps: { name: string; kind: string; failed: boolean }[]
+}
+
+/**
+ * A run to show for each side of a comparison: a clean run from `base` and a run with a problem
+ * from `head` (preferring the same run name, so the two are doing the same job). Falls back to
+ * the most recent run of each release.
+ */
+export async function sampleRuns(projectId: string, base: string, head: string): Promise<{ base: SampleRun | null; head: SampleRun | null }> {
+  const db = await getDb()
+  const pick = async (release: string, wantProblem: boolean, name?: string) => {
+    const problem = sql`(${traces.status} = 'error' or ${traces.issueCount} > 0)`
+    const conds = [eq(traces.projectId, projectId), eq(traces.release, release)]
+    const tries = [
+      [...conds, wantProblem ? problem : sql`not ${problem}`, ...(name ? [eq(traces.name, name)] : [])],
+      [...conds, wantProblem ? problem : sql`not ${problem}`],
+      conds,
+    ]
+    for (const where of tries) {
+      const [row] = await db.select().from(traces).where(and(...where)).orderBy(desc(traces.startedAt)).limit(1)
+      if (row) return row
+    }
+    return null
+  }
+  const headRow = await pick(head, true)
+  const baseRow = await pick(base, false, headRow?.name)
+  const steps = async (pk: string) => {
+    const rows = await db.execute<{ span_id: string; parent_span_id: string | null; name: string; kind: string; failed: boolean; started_at: string; ended_at: string | null }>(sql`
+      select span_id, parent_span_id, name, kind, ${toolFailedSql()} as failed, started_at::text, ended_at::text
+      from spans where trace_pk = ${pk} limit 500`)
+    return treeOrder(rows.rows).slice(0, 40).map((r) => ({ name: r.name, kind: r.kind, failed: Boolean(r.failed) }))
+  }
+  const toSample = async (r: typeof headRow): Promise<SampleRun | null> =>
+    r ? { id: r.id, name: r.name, status: r.status, issueCount: r.issueCount, durationMs: r.durationMs, startedAt: r.startedAt, steps: await steps(r.id) } : null
+  return { base: await toSample(baseRow), head: await toSample(headRow) }
+}
+
+/**
+ * Steps in the order they happened within the run's structure: a parent before its children,
+ * siblings by start then end time. Timestamps alone tie when steps finish within a millisecond.
+ */
+export function treeOrder<T extends { span_id: string; parent_span_id: string | null; started_at: string; ended_at: string | null }>(rows: T[]): T[] {
+  const ids = new Set(rows.map((r) => r.span_id))
+  const kids = new Map<string | null, T[]>()
+  for (const r of rows) {
+    const p = r.parent_span_id && ids.has(r.parent_span_id) ? r.parent_span_id : null
+    kids.set(p, [...(kids.get(p) ?? []), r])
+  }
+  const t = (s: string | null) => (s ? new Date(s).getTime() : Number.MAX_SAFE_INTEGER)
+  for (const list of kids.values()) list.sort((a, b) => t(a.started_at) - t(b.started_at) || t(a.ended_at) - t(b.ended_at))
+  const out: T[] = []
+  const walk = (p: string | null) => {
+    for (const r of kids.get(p) ?? []) {
+      out.push(r)
+      walk(r.span_id)
+    }
+  }
+  walk(null)
+  return out
+}
+
+/** The release of the earliest run this issue was found in, if runs carry releases. */
+export async function issueFirstRelease(projectId: string, issueId: string): Promise<string | null> {
+  const db = await getDb()
+  const res = await db.execute<{ release: string | null }>(sql`
+    select t.release from issue_events e join traces t on t.id = e.trace_pk
+    where e.issue_id = ${issueId} and t.project_id = ${projectId} and t.release is not null
+    order by t.started_at asc limit 1`)
+  return res.rows[0]?.release ?? null
 }

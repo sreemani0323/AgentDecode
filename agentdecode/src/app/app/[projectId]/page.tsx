@@ -8,7 +8,8 @@ import { requireProject } from '@/lib/auth'
 import { env } from '@/lib/env'
 import { fmtCost, fmtDuration, fmtNumber, fmtPct, fmtRelative } from '@/lib/format'
 import { assessHealth, type Health } from '@/lib/health'
-import { healthInput, listKeys, overview, RANGES, type Range, type ToolStat } from '@/lib/queries'
+import { healthInput, listKeys, overview, RANGES, releaseStats, type Range, type ToolStat } from '@/lib/queries'
+import { compareReleases } from '@/lib/releases'
 import { openExampleProject } from '../actions'
 
 export const metadata = { title: 'Overview' }
@@ -51,7 +52,10 @@ export default async function OverviewPage({ params, searchParams }: { params: P
 
   const { cur, prev } = data
   const open = data.openIssues
-  const health = assessHealth(await healthInput(projectId))
+  const [hi, releases] = await Promise.all([healthInput(projectId), releaseStats(projectId, 30, 2)])
+  const health = assessHealth(hi)
+  // The newest release, judged against the one before it, if it is from the last 7 days.
+  const latest = releases.length === 2 && Date.now() - releases[0].firstSeen.getTime() < 7 * 86_400_000 ? compareReleases(releases[1], releases[0]) : null
   return (
     <>
       <PageHeader
@@ -73,6 +77,9 @@ export default async function OverviewPage({ params, searchParams }: { params: P
       />
 
       <HealthLine health={health} projectId={projectId} />
+      {latest && (latest.verdict === 'worse' || latest.verdict === 'better') && (
+        <ReleaseNote projectId={projectId} release={releases[0].release} since={releases[0].firstSeen} worse={latest.verdict === 'worse'} summary={latest.summary} />
+      )}
 
       <p className="text-[15px] text-muted mb-5 max-w-measure">
         {RANGES[range].label}: {plural(cur.runs, 'run')}
@@ -196,6 +203,21 @@ function HealthLine({ health, projectId }: { health: Health; projectId: string }
           {health.link?.kind === 'tool' ? 'See the failed runs' : 'Open the issue'}
         </Link>
       )}
+    </section>
+  )
+}
+
+/** A deploy changed things: say so next to the health line, with a link to the comparison. */
+function ReleaseNote({ projectId, release, since, worse, summary }: { projectId: string; release: string; since: Date; worse: boolean; summary: string }) {
+  return (
+    <section aria-label="Latest release" className={clsx('panel px-5 py-3 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2', worse && 'border-signal/50')}>
+      <p className="min-w-0 flex-1 text-[15px]">
+        <span className="text-muted">Release </span>
+        <span className="font-mono font-semibold">{release}</span>
+        <span className="text-muted"> (first seen {fmtRelative(since)}). </span>
+        <span className={worse ? 'text-signal-ink font-semibold' : undefined}>{summary}</span>
+      </p>
+      <Link href={`/app/${projectId}/releases?head=${encodeURIComponent(release)}#compare`} className="btn-secondary btn-sm shrink-0">Compare releases</Link>
     </section>
   )
 }

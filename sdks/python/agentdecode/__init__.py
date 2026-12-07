@@ -6,7 +6,7 @@ thread. Never raises into your code: if AgentDecode is unreachable, spans are dr
 
     from agentdecode import AgentDecode, observe
 
-    ad = AgentDecode()                      # reads AGENTDECODE_API_KEY / AGENTDECODE_BASE_URL
+    ad = AgentDecode()                      # reads AGENTDECODE_API_KEY / AGENTDECODE_BASE_URL / AGENTDECODE_RELEASE
 
     @observe(kind="tool")
     def lookup(order_id): ...
@@ -34,7 +34,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterator, List, Optional, TypeVar
 
-__all__ = ["AgentDecode", "Span", "observe", "get_client", "current_span"]
+__all__ = ["AgentDecode", "Span", "observe", "get_client", "current_span", "detect_release"]
 __version__ = "0.2.0"
 
 log = logging.getLogger("agentdecode")
@@ -182,15 +182,32 @@ class _NoopSpan(Span):
 _NOOP = _NoopSpan()
 
 
+_RELEASE_ENV = ("VERCEL_GIT_COMMIT_SHA", "RENDER_GIT_COMMIT", "RAILWAY_GIT_COMMIT_SHA", "HEROKU_SLUG_COMMIT", "SOURCE_VERSION", "GITHUB_SHA")
+
+
+def detect_release(env: Any) -> Optional[str]:
+    """AGENTDECODE_RELEASE, else the deploy's git commit (first 12 characters) from common hosts."""
+    explicit = (env.get("AGENTDECODE_RELEASE") or "").strip()
+    if explicit:
+        return explicit[:128]
+    for k in _RELEASE_ENV:
+        v = (env.get(k) or "").strip()
+        if v:
+            return v[:12]
+    return None
+
+
 class AgentDecode:
     """Client. Create one per process; the most recent one is used by the module-level ``observe``."""
 
     def __init__(self, api_key: Optional[str] = None, base_url: Optional[str] = None, *, enabled: bool = True,
                  capture_content: bool = True, flush_at: int = 100, flush_interval: float = 1.0,
-                 max_queue_size: int = 10_000, timeout: float = 10.0) -> None:
+                 max_queue_size: int = 10_000, timeout: float = 10.0, release: Optional[str] = None) -> None:
         global _default_client
         self.api_key = api_key or os.environ.get("AGENTDECODE_API_KEY", "")
-        self.base_url = (base_url or os.environ.get("AGENTDECODE_BASE_URL") or "https://agentdecode.dev").rstrip("/")
+        self.base_url = (base_url or os.environ.get("AGENTDECODE_BASE_URL") or "https://agent-decode.vercel.app").rstrip("/")
+        # Your app's version or deploy id, so AgentDecode can compare releases.
+        self.release = release or detect_release(os.environ)
         self.enabled = enabled and bool(self.api_key) and os.environ.get("AGENTDECODE_DISABLED", "") not in ("1", "true")
         self.capture_content = capture_content
         self.flush_at = max(1, flush_at)
@@ -375,7 +392,10 @@ class AgentDecode:
                     self._traces.clear()
                 if not spans and not traces:
                     return
-                self._send({"spans": spans, "traces": traces})
+                batch: Dict[str, Any] = {"spans": spans, "traces": traces}
+                if self.release:
+                    batch["release"] = self.release
+                self._send(batch)
 
     def shutdown(self) -> None:
         """Flush and stop the background thread."""

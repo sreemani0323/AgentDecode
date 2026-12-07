@@ -15,7 +15,7 @@ const STATUSES: { id: TraceFilters['status'] | undefined; label: string }[] = [
   { id: 'running', label: 'Running' },
 ]
 
-type SP = { status?: string; q?: string; session?: string; user?: string; issue?: string; tool?: string; failed?: string; model?: string; cursor?: string }
+type SP = { status?: string; q?: string; session?: string; user?: string; issue?: string; tool?: string; failed?: string; model?: string; release?: string; cursor?: string }
 
 /*
  * The runs list is scanned, not read: name and outcome on the left where the eye starts,
@@ -26,12 +26,12 @@ export default async function RunsPage({ params, searchParams }: { params: Promi
   const sp = await searchParams
   await requireProject(projectId)
   const status = STATUSES.find((s) => s.id === sp.status)?.id
-  const filters: TraceFilters = { status, q: sp.q?.trim() || undefined, session: sp.session, user: sp.user, issue: sp.issue, tool: sp.tool, toolFailed: sp.failed === '1', model: sp.model, cursor: sp.cursor }
+  const filters: TraceFilters = { status, q: sp.q?.trim() || undefined, session: sp.session, user: sp.user, issue: sp.issue, tool: sp.tool, toolFailed: sp.failed === '1', model: sp.model, release: sp.release, cursor: sp.cursor }
   const { rows, nextCursor } = await listTraces(projectId, filters)
 
   const href = (patch: Partial<SP>) => {
     const p = new URLSearchParams()
-    const merged = { status: sp.status, q: sp.q, session: sp.session, user: sp.user, issue: sp.issue, tool: sp.tool, failed: sp.failed, model: sp.model, ...patch }
+    const merged = { status: sp.status, q: sp.q, session: sp.session, user: sp.user, issue: sp.issue, tool: sp.tool, failed: sp.failed, model: sp.model, release: sp.release, ...patch }
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v)
     const s = p.toString()
     return `/app/${projectId}/traces${s ? `?${s}` : ''}`
@@ -48,7 +48,9 @@ export default async function RunsPage({ params, searchParams }: { params: Promi
             : `runs that called ${filters.tool}`
           : filters.model
             ? `runs that used ${filters.model}`
-            : null
+            : filters.release
+              ? `release ${filters.release}`
+              : null
   const filtered = Boolean(filters.q || status || scoped)
 
   return (
@@ -74,7 +76,7 @@ export default async function RunsPage({ params, searchParams }: { params: Promi
           <input id="q" name="q" type="search" defaultValue={sp.q} className="input" placeholder="Search by name, trace id, session or user" />
         </form>
         {scoped && (
-          <Link href={href({ session: undefined, user: undefined, issue: undefined, tool: undefined, failed: undefined, model: undefined })} className="btn btn-secondary btn-sm">
+          <Link href={href({ session: undefined, user: undefined, issue: undefined, tool: undefined, failed: undefined, model: undefined, release: undefined })} className="btn btn-secondary btn-sm">
             Showing {scoped}. Clear
           </Link>
         )}
@@ -109,6 +111,7 @@ export default async function RunsPage({ params, searchParams }: { params: Promi
                       {t.name || 'Untitled run'}
                     </Link>
                     <p className="text-[13px] text-muted truncate">{preview(t.input, 100) || 'No input recorded'}</p>
+                    {t.release && <p className="text-[12px] text-muted">Release <span className="font-mono">{t.release}</span></p>}
                     <p className="text-[13px] text-muted sm:hidden">Started {fmtRelative(t.startedAt)}</p>
                   </td>
                   <td className="whitespace-nowrap">
